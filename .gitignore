@@ -1,0 +1,8 @@
+.env
+.direnv/
+bin/
+data/app.db
+data/*.db
+data/*.log
+data/backups/
+data/exports/

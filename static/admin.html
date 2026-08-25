@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gestao de chamados</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f6fa;
+      --panel: #ffffff;
+      --panel-soft: #f8fafc;
+      --text: #182230;
+      --muted: #667085;
+      --line: #d6deea;
+      --primary: #0f766e;
+      --primary-dark: #115e59;
+      --accent: #9a3412;
+      --ok: #067647;
+      --warn: #b54708;
+      --err-bg: #fff1f3;
+      --err: #b42318;
+      --shadow: 0 14px 36px rgba(24, 34, 48, .07);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.4;
+    }
+    header {
+      background: rgba(255, 255, 255, .94);
+      border-bottom: 1px solid var(--line);
+      color: var(--text);
+      padding: 14px 24px;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      backdrop-filter: blur(12px);
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    nav strong {
+      border-left: 4px solid var(--primary);
+      font-size: 18px;
+      padding-left: 10px;
+    }
+    nav a {
+      border-radius: 6px;
+      color: var(--primary-dark);
+      margin-left: 14px;
+      padding: 7px 9px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    nav a:hover { background: #ccfbf1; }
+    main { max-width: 1280px; margin: 28px auto 42px; padding: 0 20px; }
+    h1 { margin: 0 0 18px; font-size: 30px; letter-spacing: 0; }
+    h2 { margin: 0 0 12px; font-size: 18px; letter-spacing: 0; }
+    input, textarea, select, button {
+      border-radius: 6px;
+      font: inherit;
+      min-height: 40px;
+    }
+    input, textarea, select {
+      border: 1px solid var(--line);
+      padding: 9px 10px;
+      background: white;
+      color: var(--text);
+      min-width: 0;
+      outline: none;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    input:focus, textarea:focus, select:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 4px rgba(15, 118, 110, .12);
+    }
+    textarea { min-height: 96px; resize: vertical; width: 100%; }
+    button {
+      border: 0;
+      padding: 9px 13px;
+      background: var(--primary);
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background .15s ease, border-color .15s ease, transform .15s ease;
+    }
+    button:hover { background: var(--primary-dark); }
+    button:active { transform: translateY(1px); }
+    button.secondary { background: white; color: var(--primary-dark); border: 1px solid var(--line); }
+    button.secondary:hover { border-color: var(--primary); background: #f0fdfa; }
+    button.danger { background: #b42318; }
+    button:disabled { cursor: wait; opacity: .65; }
+    .login, .toolbar, .detail, .dashboard, .user-panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+    .login {
+      display: grid;
+      grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .topline {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .who { color: var(--muted); }
+    .who strong { color: var(--text); }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .big-number { font-size: 42px; font-weight: 850; color: var(--accent); line-height: 1; }
+    .ranking { display: grid; gap: 8px; }
+    .ranking div {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 8px;
+    }
+    .user-panel { margin-bottom: 18px; }
+    .user-form {
+      display: grid;
+      grid-template-columns: minmax(160px, 1fr) minmax(180px, 1fr) 150px minmax(160px, .8fr) auto;
+      gap: 10px;
+    }
+    .toolbar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(135px, 1fr)) minmax(220px, 1.4fr) auto auto;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(280px, 420px) 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    .list { display: grid; gap: 10px; }
+    .call {
+      width: 100%;
+      text-align: left;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 13px;
+      box-shadow: 0 8px 20px rgba(24, 34, 48, .04);
+    }
+    .call:hover { border-color: var(--primary); background: #f9fdfc; }
+    .call:focus-visible { outline: 3px solid rgba(15, 118, 110, .18); outline-offset: 2px; }
+    .call strong {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--primary-dark);
+      margin-bottom: 6px;
+      min-width: 0;
+    }
+    .call span { display: block; color: var(--muted); font-size: 13px; }
+    .call, .call span, .meta strong, .ranking span, .messages li, .description, .who {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .badge {
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      border-radius: 999px;
+      color: var(--accent);
+      padding: 2px 8px;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+    .owner { color: var(--ok); }
+    .detail { min-height: 320px; position: sticky; top: 82px; }
+    .detail.empty {
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      text-align: center;
+    }
+    .meta {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin: 12px 0 16px;
+    }
+    .meta div {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px;
+      background: var(--panel-soft);
+    }
+    .meta span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+    .description {
+      white-space: pre-wrap;
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+      color: #344054;
+    }
+    .messages { margin: 12px 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+    .messages li { border: 1px solid var(--line); border-radius: 6px; padding: 10px; background: var(--panel-soft); }
+    .message-head { color: var(--muted); font-size: 13px; margin-bottom: 5px; }
+    .actions { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+    .status-row {
+      display: grid;
+      grid-template-columns: minmax(150px, 220px) auto auto auto;
+      gap: 10px;
+      justify-content: start;
+    }
+    .notice, .error {
+      display: none;
+      margin-bottom: 16px;
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .notice.show { display: block; background: #e8f5ee; border: 1px solid #b7e4ca; color: var(--ok); }
+    .error.show { display: block; background: var(--err-bg); border: 1px solid #f3b6b0; color: var(--err); }
+    @media (max-width: 920px) {
+      header { padding: 16px; }
+      nav { align-items: flex-start; flex-direction: column; }
+      nav a { margin: 0 12px 0 0; }
+      .login, .toolbar, .layout, .meta, .status-row, .stats, .user-form { grid-template-columns: 1fr; }
+      .detail { position: static; }
+    }
+    @media (max-width: 420px) {
+      main { padding: 0 14px; }
+      .login, .toolbar, .detail, .dashboard, .user-panel { padding: 14px; }
+      .call strong { align-items: flex-start; flex-wrap: wrap; }
+      .big-number { font-size: 36px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <nav>
+      <strong>Pagliaro Help Me</strong>
+      <span>
+        <a href="/create">Abrir</a>
+        <a href="/track">Acompanhar</a>
+      </span>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Gestao de chamados</h1>
+
+    <form id="login" class="login">
+      <input id="email" type="email" placeholder="E-mail" autocomplete="username">
+      <input id="password" type="password" placeholder="Senha" autocomplete="current-password">
+      <button type="submit">Entrar</button>
+    </form>
+
+    <div id="error" class="error" role="alert"></div>
+    <div id="notice" class="notice" role="status"></div>
+
+    <section id="workspace" hidden>
+      <div class="topline">
+        <div class="who">Logado como <strong id="user-name"></strong> <span id="user-role"></span></div>
+        <button id="logout" class="secondary" type="button">Sair</button>
+      </div>
+
+      <section class="stats">
+        <div class="dashboard">
+          <h2>Resolvidos</h2>
+          <div id="resolved-total" class="big-number">0</div>
+        </div>
+        <div class="dashboard">
+          <h2>Por usuario</h2>
+          <div id="resolved-by-user" class="ranking"></div>
+        </div>
+        <div class="dashboard">
+          <h2>Ativos por categoria</h2>
+          <div id="open-by-category" class="ranking"></div>
+        </div>
+        <div class="dashboard">
+          <h2>SLA</h2>
+          <div id="sla-summary" class="ranking"></div>
+        </div>
+      </section>
+
+      <section id="user-panel" class="user-panel" hidden>
+        <h2>Criar usuario</h2>
+        <form id="user-form" class="user-form">
+          <input id="new-name" placeholder="Nome" required>
+          <input id="new-email" type="email" placeholder="E-mail" required>
+          <select id="new-role">
+            <option value="atendente">Atendente</option>
+            <option value="gerente">Gerente</option>
+            <option value="dev">Dev</option>
+          </select>
+          <input id="new-password" type="password" placeholder="Senha inicial" minlength="8" required>
+          <button type="submit">Criar</button>
+        </form>
+      </section>
+
+      <form id="filters" class="toolbar">
+        <select id="status">
+          <option value="">Todos visiveis</option>
+          <option value="aberto">Aberto</option>
+          <option value="em_tratamento">Em tratamento</option>
+          <option value="encerrado">Encerrado</option>
+        </select>
+        <select id="category">
+          <option value="">Todas categorias</option>
+          <option value="acesso">Acesso</option>
+          <option value="financeiro">Financeiro</option>
+          <option value="tecnico">Tecnico</option>
+          <option value="suporte_geral">Suporte geral</option>
+        </select>
+        <select id="scope">
+          <option value="mine">Meus</option>
+          <option value="available">Disponiveis</option>
+          <option id="scope-all" value="all" selected>Todos</option>
+        </select>
+        <select id="assigned-user">
+          <option value="">Responsavel</option>
+        </select>
+        <input id="q" placeholder="Buscar por ID, nome, contato ou descricao">
+        <button type="submit">Filtrar</button>
+        <button id="export" class="secondary" type="button">CSV</button>
+      </form>
+
+      <div class="layout">
+        <div id="list" class="list" aria-live="polite"></div>
+        <section id="detail" class="detail empty">Selecione um chamado.</section>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const login = document.querySelector("#login");
+    const workspace = document.querySelector("#workspace");
+    const filters = document.querySelector("#filters");
+    const userPanel = document.querySelector("#user-panel");
+    const userForm = document.querySelector("#user-form");
+    const list = document.querySelector("#list");
+    const detail = document.querySelector("#detail");
+    const errorBox = document.querySelector("#error");
+    const noticeBox = document.querySelector("#notice");
+    const scopeAll = document.querySelector("#scope-all");
+    const assignedUserFilter = document.querySelector("#assigned-user");
+    let currentUser = null;
+    let currentCall = null;
+    let users = [];
+
+    boot();
+
+    login.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const session = await request("/admin/login", {
+          method: "POST",
+          auth: false,
+          body: {
+            email: document.querySelector("#email").value.trim(),
+            password: document.querySelector("#password").value
+          }
+        });
+        localStorage.setItem("sessionToken", session.token);
+        currentUser = session.user;
+        await enterWorkspace();
+      } catch (error) {
+        showError(error.message);
+      }
+    });
+
+    document.querySelector("#logout").addEventListener("click", async () => {
+      try {
+        await request("/admin/logout", { method: "POST", body: {} });
+      } finally {
+        localStorage.removeItem("sessionToken");
+        currentUser = null;
+        workspace.hidden = true;
+        login.hidden = false;
+        detail.className = "detail empty";
+        detail.textContent = "Selecione um chamado.";
+      }
+    });
+
+    filters.addEventListener("submit", (event) => {
+      event.preventDefault();
+      loadCalls();
+    });
+
+    userForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const user = await request("/admin/users", {
+          method: "POST",
+          body: {
+            name: document.querySelector("#new-name").value.trim(),
+            email: document.querySelector("#new-email").value.trim(),
+            role: document.querySelector("#new-role").value,
+            password: document.querySelector("#new-password").value
+          }
+        });
+        userForm.reset();
+        showNotice(`Usuario criado: ${user.user.email}`);
+      } catch (error) {
+        showError(error.message);
+      }
+    });
+
+    document.querySelector("#export").addEventListener("click", async () => {
+      try {
+        const params = filterParams();
+        params.set("export", "csv");
+        const response = await fetch(`/admin/calls?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}` }
+        });
+        if (!response.ok) {
+          const data = await response.json();
+          throw new Error(data.error || "Nao foi possivel exportar o CSV.");
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filenameFromDisposition(response.headers.get("Content-Disposition"));
+        document.body.append(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        showNotice("CSV baixado.");
+      } catch (error) {
+        showError(error.message);
+      }
+    });
+
+    async function boot() {
+      if (!localStorage.getItem("sessionToken")) return;
+      try {
+        const response = await request("/admin/me");
+        currentUser = response.user;
+        await enterWorkspace();
+      } catch {
+        localStorage.removeItem("sessionToken");
+      }
+    }
+
+    async function enterWorkspace() {
+      login.hidden = true;
+      workspace.hidden = false;
+      document.querySelector("#user-name").textContent = currentUser.name;
+      document.querySelector("#user-role").textContent = `(${labelRole(currentUser.role)})`;
+      userPanel.hidden = !canCreateUser();
+      scopeAll.hidden = !canCreateUser();
+      assignedUserFilter.hidden = !canCreateUser();
+      if (!canCreateUser() && document.querySelector("#scope").value === "all") {
+        document.querySelector("#scope").value = "mine";
+      }
+      await loadUsers();
+      clearMessages();
+      await Promise.all([loadDashboard(), loadCalls()]);
+    }
+
+    async function loadUsers() {
+      users = [];
+      assignedUserFilter.replaceChildren();
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = "Responsavel";
+      assignedUserFilter.append(empty);
+      if (!canCreateUser()) return;
+      const data = await request("/admin/users");
+      users = data.users || [];
+      for (const user of users) {
+        const option = document.createElement("option");
+        option.value = user.id;
+        option.textContent = `${user.name} (${user.email})`;
+        assignedUserFilter.append(option);
+      }
+    }
+
+    async function loadDashboard() {
+      const data = await request("/admin/dashboard");
+      document.querySelector("#resolved-total").textContent = String(data.resolved_total || 0);
+      const ranking = document.querySelector("#resolved-by-user");
+      ranking.replaceChildren();
+      for (const row of data.resolved_by_user || []) {
+        const line = document.createElement("div");
+        const name = document.createElement("span");
+        const total = document.createElement("strong");
+        name.textContent = `${row.name} (${row.email})`;
+        total.textContent = String(row.total);
+        line.append(name, total);
+        ranking.append(line);
+      }
+      if (!ranking.children.length) {
+        const empty = document.createElement("span");
+        empty.textContent = "Nenhum chamado encerrado.";
+        ranking.append(empty);
+      }
+      const categories = document.querySelector("#open-by-category");
+      categories.replaceChildren();
+      for (const row of data.open_by_category || []) {
+        const line = document.createElement("div");
+        const category = document.createElement("span");
+        const total = document.createElement("strong");
+        category.textContent = labelCategory(row.category);
+        total.textContent = String(row.total);
+        line.append(category, total);
+        categories.append(line);
+      }
+      if (!categories.children.length) {
+        const empty = document.createElement("span");
+        empty.textContent = "Nenhum chamado ativo.";
+        categories.append(empty);
+      }
+      const sla = document.querySelector("#sla-summary");
+      sla.replaceChildren();
+      const overdue = document.createElement("div");
+      const overdueLabel = document.createElement("span");
+      const overdueValue = document.createElement("strong");
+      overdueLabel.textContent = "Ativos vencidos";
+      overdueValue.textContent = String(data.overdue_open || 0);
+      overdue.append(overdueLabel, overdueValue);
+      const avg = document.createElement("div");
+      const avgLabel = document.createElement("span");
+      const avgValue = document.createElement("strong");
+      avgLabel.textContent = "Media resolucao";
+      avgValue.textContent = data.average_resolution_minutes == null ? "-" : `${Math.round(data.average_resolution_minutes)} min`;
+      avg.append(avgLabel, avgValue);
+      sla.append(overdue, avg);
+    }
+
+    async function loadCalls() {
+      try {
+        const params = filterParams();
+        const suffix = params.toString() ? `?${params.toString()}` : "";
+        const data = await request(`/admin/calls${suffix}`);
+        list.replaceChildren();
+        for (const call of data.calls || []) {
+          const button = document.createElement("button");
+          button.className = "call";
+          button.type = "button";
+          const owner = call.assigned_user_name ? `Responsavel: ${call.assigned_user_name}` : "Sem responsavel";
+          button.innerHTML = `<strong><span></span><span class="badge"></span></strong><span></span><span></span><span></span><span class="owner"></span>`;
+          button.querySelector("strong span:first-child").textContent = call.id;
+          button.querySelector(".badge").textContent = labelStatus(call.status);
+          button.querySelectorAll("span")[2].textContent = call.name;
+          button.querySelectorAll("span")[3].textContent = labelCategory(call.category);
+          button.querySelectorAll("span")[4].textContent = maskContact(call.contact);
+          button.querySelector(".owner").textContent = owner;
+          button.addEventListener("click", () => openCall(call.id));
+          list.append(button);
+        }
+        if (!list.children.length) {
+          const empty = document.createElement("div");
+          empty.className = "detail empty";
+          empty.textContent = "Nenhum chamado visivel.";
+          list.append(empty);
+        }
+        clearMessages();
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    async function openCall(id) {
+      try {
+        const data = await request(`/admin/calls/${encodeURIComponent(id)}`);
+        currentCall = data.call;
+        renderDetail(data);
+        clearMessages();
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    function renderDetail(data) {
+      const call = data.call;
+      detail.className = "detail";
+      detail.replaceChildren();
+
+      const title = document.createElement("h2");
+      title.textContent = call.id;
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.append(metaItem("Status", labelStatus(call.status)));
+      meta.append(metaItem("Categoria", labelCategory(call.category)));
+      meta.append(metaItem("Responsavel", call.assigned_user_name || "Sem responsavel"));
+      meta.append(metaItem("SLA", formatDate(call.sla_due_at)));
+      meta.append(metaItem("Resolvido em", call.resolved_at ? formatDate(call.resolved_at) : "-"));
+      meta.append(metaItem("Tempo resolucao", call.resolution_minutes == null ? "-" : `${call.resolution_minutes} min`));
+      meta.append(metaItem("Criado em", formatDate(call.created_at)));
+      meta.append(metaItem("Nome", call.name));
+      meta.append(metaItem("Contato", call.contact));
+
+      const description = document.createElement("p");
+      description.className = "description";
+      description.textContent = call.description;
+
+      const messagesTitle = document.createElement("h2");
+      messagesTitle.textContent = "Mensagens";
+      const messages = document.createElement("ul");
+      messages.className = "messages";
+      for (const message of data.messages || []) {
+        const item = document.createElement("li");
+        const head = document.createElement("div");
+        const body = document.createElement("div");
+        head.className = "message-head";
+        head.textContent = `${message.author} · ${formatDate(message.timestamp)}`;
+        body.textContent = message.text;
+        item.append(head, body);
+        messages.append(item);
+      }
+      if (!messages.children.length) {
+        const item = document.createElement("li");
+        item.textContent = "Nenhuma mensagem registrada.";
+        messages.append(item);
+      }
+
+      const auditTitle = document.createElement("h2");
+      auditTitle.textContent = "Historico";
+      const audit = document.createElement("ul");
+      audit.className = "messages";
+      for (const event of data.audit_events || []) {
+        const item = document.createElement("li");
+        const head = document.createElement("div");
+        const body = document.createElement("div");
+        head.className = "message-head";
+        head.textContent = `${labelAudit(event.action)} · ${formatDate(event.created_at)}`;
+        body.textContent = event.actor_user_name || "Sistema";
+        item.append(head, body);
+        audit.append(item);
+      }
+      if (!audit.children.length) {
+        const item = document.createElement("li");
+        item.textContent = "Nenhum evento registrado.";
+        audit.append(item);
+      }
+
+      const actions = document.createElement("form");
+      actions.className = "actions";
+      actions.innerHTML = `
+        <div class="status-row">
+          <select id="detail-status">
+            <option value="aberto">Aberto</option>
+            <option value="em_tratamento">Em tratamento</option>
+            <option value="encerrado">Encerrado</option>
+          </select>
+          <button type="button" id="assign-call" class="secondary">Assumir</button>
+          <button type="button" id="save-status">Salvar status</button>
+          <button type="button" id="reopen-call" class="secondary">Reabrir</button>
+          <button type="button" id="delete-call" class="secondary">Apagar</button>
+        </div>
+        <textarea id="message-text" maxlength="2000" placeholder="Resposta ao cliente"></textarea>
+        <button type="button" id="send-message">Enviar mensagem</button>
+        <textarea id="internal-note" maxlength="4000" placeholder="Observacao interna"></textarea>
+        <button type="button" id="save-internal-note" class="secondary">Salvar observacao</button>
+      `;
+
+      detail.append(title, meta, description, messagesTitle, messages, auditTitle, audit, actions);
+      document.querySelector("#detail-status").value = call.status;
+      document.querySelector("#assign-call").hidden = Boolean(call.assigned_user_id) || call.status === "encerrado";
+      document.querySelector("#reopen-call").hidden = call.status !== "encerrado";
+      document.querySelector("#save-status").disabled = !canOperate(call);
+      document.querySelector("#send-message").disabled = !canOperate(call);
+      document.querySelector("#message-text").disabled = !canOperate(call);
+      document.querySelector("#internal-note").value = call.internal_note || "";
+      document.querySelector("#internal-note").disabled = !canOperate(call);
+      document.querySelector("#save-internal-note").disabled = !canOperate(call);
+      document.querySelector("#reopen-call").disabled = !canOperate(call);
+      document.querySelector("#delete-call").hidden = !canDeleteCall();
+      document.querySelector("#assign-call").addEventListener("click", assignCall);
+      document.querySelector("#save-status").addEventListener("click", saveStatus);
+      document.querySelector("#send-message").addEventListener("click", sendMessage);
+      document.querySelector("#save-internal-note").addEventListener("click", saveInternalNote);
+      document.querySelector("#reopen-call").addEventListener("click", reopenCall);
+      document.querySelector("#delete-call").addEventListener("click", deleteCall);
+    }
+
+    async function assignCall() {
+      try {
+        await request(`/admin/calls/${encodeURIComponent(currentCall.id)}/assign`, { method: "POST", body: {} });
+        showNotice("Chamado assumido.");
+        await openCall(currentCall.id);
+        await Promise.all([loadCalls(), loadDashboard()]);
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    async function saveStatus() {
+      try {
+        const status = document.querySelector("#detail-status").value;
+        await request(`/admin/calls/${encodeURIComponent(currentCall.id)}`, {
+          method: "PATCH",
+          body: { status }
+        });
+        showNotice("Status salvo.");
+        await openCall(currentCall.id);
+        await Promise.all([loadCalls(), loadDashboard()]);
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    async function sendMessage() {
+      try {
+        const textarea = document.querySelector("#message-text");
+        await request(`/admin/calls/${encodeURIComponent(currentCall.id)}/messages`, {
+          method: "POST",
+          body: { text: textarea.value.trim() }
+        });
+        showNotice("Mensagem enviada.");
+        await openCall(currentCall.id);
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    async function saveInternalNote() {
+      try {
+        const textarea = document.querySelector("#internal-note");
+        await request(`/admin/calls/${encodeURIComponent(currentCall.id)}/internal-note`, {
+          method: "PATCH",
+          body: { internal_note: textarea.value.trim() }
+        });
+        showNotice("Observacao salva.");
+        await openCall(currentCall.id);
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    async function reopenCall() {
+      try {
+        await request(`/admin/calls/${encodeURIComponent(currentCall.id)}/reopen`, { method: "POST", body: {} });
+        showNotice("Chamado reaberto.");
+        await openCall(currentCall.id);
+        await Promise.all([loadCalls(), loadDashboard()]);
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    async function deleteCall() {
+      if (!window.confirm(`Apagar permanentemente o chamado ${currentCall.id}?`)) return;
+      try {
+        await request(`/admin/calls/${encodeURIComponent(currentCall.id)}`, { method: "DELETE" });
+        currentCall = null;
+        detail.className = "detail empty";
+        detail.textContent = "Selecione um chamado.";
+        showNotice("Chamado apagado.");
+        await Promise.all([loadCalls(), loadDashboard()]);
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+
+    async function request(path, options = {}) {
+      const headers = { "Content-Type": "application/json" };
+      if (options.auth !== false) {
+        headers.Authorization = `Bearer ${localStorage.getItem("sessionToken") || ""}`;
+      }
+      const response = await fetch(path, {
+        method: options.method || "GET",
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined
+      });
+      const data = response.status === 204 ? {} : await response.json();
+      if (!response.ok) throw new Error(data.error || "Erro na requisicao.");
+      return data;
+    }
+
+    function filterParams() {
+      const params = new URLSearchParams();
+      const status = document.querySelector("#status").value;
+      const category = document.querySelector("#category").value;
+      const scope = document.querySelector("#scope").value;
+      const assignedUserID = assignedUserFilter.value;
+      const q = document.querySelector("#q").value.trim();
+      if (status) params.set("status", status);
+      if (category) params.set("category", category);
+      if (scope) params.set("scope", scope);
+      if (canCreateUser() && assignedUserID) params.set("assigned_user_id", assignedUserID);
+      if (q) params.set("q", q);
+      return params;
+    }
+
+    function filenameFromDisposition(value) {
+      const match = /filename="([^"]+)"/.exec(value || "");
+      return match ? match[1] : "calls.csv";
+    }
+
+    function canCreateUser() {
+      return currentUser && ["gerente", "dev"].includes(currentUser.role);
+    }
+
+    function canOperate(call) {
+      if (!currentUser) return false;
+      if (canCreateUser()) return true;
+      return call.assigned_user_id === currentUser.id;
+    }
+
+    function canDeleteCall() {
+      return currentUser && currentUser.role === "dev";
+    }
+
+    function metaItem(label, value) {
+      const box = document.createElement("div");
+      const key = document.createElement("span");
+      const val = document.createElement("strong");
+      key.textContent = label;
+      val.textContent = value || "-";
+      box.append(key, val);
+      return box;
+    }
+
+    function maskContact(value) {
+      if (!value) return "";
+      if (value.includes("@")) {
+        const [name, domain] = value.split("@");
+        return `${name.slice(0, 2)}***@${domain}`;
+      }
+      return `${value.slice(0, 3)}***${value.slice(-2)}`;
+    }
+
+    function labelStatus(status) {
+      return {
+        aberto: "Aberto",
+        em_tratamento: "Em tratamento",
+        encerrado: "Encerrado"
+      }[status] || status;
+    }
+
+    function labelCategory(category) {
+      return {
+        acesso: "Acesso",
+        financeiro: "Financeiro",
+        tecnico: "Tecnico",
+        suporte_geral: "Suporte geral"
+      }[category] || category || "-";
+    }
+
+    function labelAudit(action) {
+      return {
+        "user.login": "Login",
+        "user.create": "Usuario criado",
+        "call.assign": "Chamado assumido",
+        "call.message": "Mensagem enviada",
+        "call.status_change": "Status alterado",
+        "call.export_csv": "CSV exportado",
+        "call.internal_note": "Observacao interna",
+        "call.reopen": "Chamado reaberto"
+      }[action] || action;
+    }
+
+    function labelRole(role) {
+      return {
+        atendente: "Atendente",
+        gerente: "Gerente",
+        dev: "Dev"
+      }[role] || role;
+    }
+
+    function formatDate(value) {
+      if (!value) return "-";
+      return new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "short",
+        timeStyle: "short"
+      }).format(new Date(value));
+    }
+
+    function showError(message) {
+      noticeBox.className = "notice";
+      errorBox.textContent = message;
+      errorBox.className = "error show";
+    }
+
+    function showNotice(message) {
+      errorBox.className = "error";
+      noticeBox.textContent = message;
+      noticeBox.className = "notice show";
+    }
+
+    function clearMessages() {
+      errorBox.className = "error";
+      noticeBox.className = "notice";
+      errorBox.textContent = "";
+      noticeBox.textContent = "";
+    }
+  </script>
+</body>
+</html>

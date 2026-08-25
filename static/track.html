@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acompanhar chamado</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f6fa;
+      --panel: #ffffff;
+      --panel-soft: #f8fafc;
+      --text: #182230;
+      --muted: #667085;
+      --line: #d6deea;
+      --primary: #0f766e;
+      --primary-dark: #115e59;
+      --status: #9a3412;
+      --err-bg: #fff1f3;
+      --err: #b42318;
+      --shadow: 0 18px 45px rgba(24, 34, 48, .08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.4;
+    }
+    header {
+      background: rgba(255, 255, 255, .92);
+      border-bottom: 1px solid var(--line);
+      color: var(--text);
+      padding: 16px 24px;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      backdrop-filter: blur(12px);
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      max-width: 980px;
+      margin: 0 auto;
+    }
+    nav strong {
+      border-left: 4px solid var(--primary);
+      font-size: 18px;
+      padding-left: 10px;
+    }
+    nav a {
+      border-radius: 6px;
+      color: var(--primary-dark);
+      margin-left: 14px;
+      padding: 7px 9px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    nav a:hover { background: #ccfbf1; }
+    nav a.admin-link {
+      background: var(--primary);
+      color: white;
+    }
+    nav a.admin-link:hover { background: var(--primary-dark); }
+    main {
+      max-width: 860px;
+      margin: 42px auto;
+      padding: 0 20px;
+    }
+    h1 { margin: 0 0 8px; font-size: 34px; letter-spacing: 0; }
+    .lead { margin: 0 0 24px; color: var(--muted); }
+    form {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px;
+      padding: 18px;
+      margin-bottom: 20px;
+    }
+    input, button {
+      border-radius: 6px;
+      font: inherit;
+      min-height: 44px;
+    }
+    input {
+      border: 1px solid var(--line);
+      padding: 10px 13px;
+      color: var(--text);
+      outline: none;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 4px rgba(15, 118, 110, .12);
+    }
+    button {
+      border: 0;
+      padding: 10px 16px;
+      background: var(--primary);
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background .15s ease, transform .15s ease;
+    }
+    button:hover { background: var(--primary-dark); }
+    button:active { transform: translateY(1px); }
+    button:disabled { cursor: wait; opacity: .65; }
+    .panel {
+      display: none;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      padding: 20px;
+    }
+    .panel.show { display: block; }
+    .meta {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0;
+    }
+    .meta div {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 12px;
+      background: var(--panel-soft);
+    }
+    .meta span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    .status { color: var(--status); font-weight: 800; }
+    .description {
+      white-space: pre-wrap;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+    }
+    .messages {
+      margin: 18px 0 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 10px;
+    }
+    .messages li {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 12px;
+      background: var(--panel-soft);
+    }
+    .message-head {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+    .empty, .error {
+      border-radius: 8px;
+      padding: 14px;
+      display: none;
+    }
+    .empty.show {
+      display: block;
+      background: white;
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .error.show {
+      display: block;
+      background: var(--err-bg);
+      border: 1px solid #f3b6b0;
+      color: var(--err);
+    }
+    @media (max-width: 680px) {
+      header { padding: 16px; }
+      nav { align-items: flex-start; flex-direction: column; }
+      nav a { margin: 0 12px 0 0; }
+      main { margin: 24px auto; }
+      h1 { font-size: 26px; }
+      form, .meta { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <nav>
+      <strong>Pagliaro Help Me</strong>
+      <span>
+        <a href="/create">Abrir</a>
+        <a href="/track">Acompanhar</a>
+        <a class="admin-link" href="/admin">Admin</a>
+      </span>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Acompanhar chamado</h1>
+    <p class="lead">Informe o numero recebido ao criar o chamado.</p>
+
+    <form id="track-form">
+      <input id="call-id" placeholder="CH-..." autocomplete="off" required>
+      <button id="search" type="submit">Buscar</button>
+    </form>
+
+    <div id="error" class="error" role="alert"></div>
+    <section id="detail" class="panel" aria-live="polite">
+      <h2 id="title"></h2>
+      <div class="meta">
+        <div><span>Status</span><strong id="status" class="status"></strong></div>
+        <div><span>Criado em</span><strong id="created"></strong></div>
+        <div><span>Solicitante</span><strong id="name"></strong></div>
+      </div>
+      <p id="description" class="description"></p>
+      <h3>Mensagens</h3>
+      <ul id="messages" class="messages"></ul>
+      <div id="empty" class="empty">Nenhuma mensagem registrada.</div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.querySelector("#track-form");
+    const button = document.querySelector("#search");
+    const errorBox = document.querySelector("#error");
+    const detail = document.querySelector("#detail");
+    const messages = document.querySelector("#messages");
+    const empty = document.querySelector("#empty");
+    const callID = document.querySelector("#call-id");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const id = callID.value.trim().toUpperCase();
+      if (!id) {
+        showError("Informe o numero do chamado.");
+        return;
+      }
+      await loadCall(id);
+    });
+
+    async function loadCall(id) {
+      button.disabled = true;
+      errorBox.className = "error";
+      detail.className = "panel";
+      try {
+        const response = await fetch(`/calls/${encodeURIComponent(id)}`);
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || "Chamado não encontrado.");
+        }
+        renderDetail(data);
+      } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.className = "error show";
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.className = "error show";
+    }
+
+    const presetID = new URLSearchParams(window.location.search).get("id");
+    if (presetID) {
+      callID.value = presetID.toUpperCase();
+      loadCall(callID.value);
+    }
+
+    function renderDetail(data) {
+      const call = data.call;
+      document.querySelector("#title").textContent = call.id;
+      document.querySelector("#status").textContent = labelStatus(call.status);
+      document.querySelector("#created").textContent = formatDate(call.created_at);
+      document.querySelector("#name").textContent = call.name;
+      document.querySelector("#description").textContent = call.description;
+
+      messages.replaceChildren();
+      for (const message of data.messages || []) {
+        const item = document.createElement("li");
+        const head = document.createElement("div");
+        const body = document.createElement("div");
+        head.className = "message-head";
+        head.textContent = `${message.author} · ${formatDate(message.timestamp)}`;
+        body.textContent = message.text;
+        item.append(head, body);
+        messages.append(item);
+      }
+      empty.className = messages.children.length ? "empty" : "empty show";
+      detail.className = "panel show";
+    }
+
+    function labelStatus(status) {
+      return {
+        aberto: "Aberto",
+        em_tratamento: "Em tratamento",
+        encerrado: "Encerrado"
+      }[status] || status;
+    }
+
+    function formatDate(value) {
+      return new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "short",
+        timeStyle: "short"
+      }).format(new Date(value));
+    }
+  </script>
+</body>
+</html>

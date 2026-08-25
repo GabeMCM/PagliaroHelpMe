@@ -1,0 +1,170 @@
+# Spec: Sistema de Chamados
+
+## Visão geral
+
+- Projeto: sistema simples de chamados para empresa.
+- Objetivo: permitir que clientes abram chamados via formulário público, acompanhem por número e que administradores tratem chamados em um painel.
+- Stack adotada: Go, HTTP padrão, SQLite em `data/app.db` por padrão, Postgres opcional via `DATABASE_URL` e HTML/CSS/JS estático.
+
+## Organização
+
+- `cmd/server/`: composição HTTP, rotas e inicialização do processo.
+- `internal/app/`: modelos, validações, regras de negócio e persistência SQLite.
+- `static/`: páginas públicas e admin.
+- `data/`: schema, banco local, logs de notificação e exportações.
+- `docs/steps/`: plano incremental, já traduzido para Go.
+
+## Princípios
+
+- Entregar em etapas pequenas e verificáveis.
+- Manter handlers HTTP finos; regras e SQL ficam em `internal/app`.
+- Evitar dependência de CDN nas telas do MVP.
+- Usar prepared statements e validação de entrada em todas as rotas.
+
+## Atores
+
+- Cliente anônimo: cria e acompanha chamados via número.
+- Usuario interno: acessa painel dedicado com e-mail/senha e sessao Bearer.
+- Gerente/dev: veem todos os chamados e podem criar usuarios.
+- Atendente: ve chamados abertos sem responsavel e chamados assumidos por ele.
+
+## Modelo de dados
+
+### `Call`
+
+- `id: string`, ex.: `CH-<base36>-<rand>`
+- `name: string`
+- `contact: string`
+- `description: string`
+- `internal_note: string`; somente admin
+- `category: "acesso" | "financeiro" | "tecnico" | "suporte_geral"`; omitido na rota pública
+- `status: "aberto" | "em_tratamento" | "encerrado"`
+- `assigned_user_id?: string`
+- `assigned_user_name?: string`
+- `sla_due_at?: string` em ISO 8601; somente admin
+- `resolved_at?: string` em ISO 8601; somente admin
+- `resolution_minutes?: number`; somente admin
+- `created_at: string` em ISO 8601
+- `updated_at?: string` em ISO 8601
+
+### `Message`
+
+- `id: string`
+- `call_id: string`
+- `author: "admin" | "system"`
+- `text: string`
+- `timestamp: string` em ISO 8601
+
+### `AuditEvent`
+
+- `id: string`
+- `actor_user_id?: string`
+- `actor_user_name?: string`
+- `call_id?: string`
+- `action: string`
+- `metadata?: string` JSON serializado
+- `created_at: string` em ISO 8601
+
+## API v1
+
+- `POST /calls` cria chamado.
+  - Request: `{ "name": "...", "contact": "11987654321", "category": "acesso", "description": "..." }`
+  - Response 201: `{ "id": "CH-..." }`
+- `GET /calls/{id}` retorna `{ "call": Call, "messages": Message[] }`.
+- `POST /admin/login` autentica usuario interno.
+  - Request: `{ "email": "...", "password": "..." }`
+  - Response 200: `{ "token": "...", "expires_at": "...", "user": User }`
+- `POST /admin/logout` revoga a sessão atual.
+- `GET /admin/me` retorna usuario logado.
+- `GET /admin/users` lista usuarios; permitido para `gerente` e `dev`.
+- `POST /admin/users` cria usuario; permitido para `gerente` e `dev`.
+- `GET /admin/dashboard` retorna chamados encerrados, por usuario, ativos por categoria, vencidos por SLA e média de resolução.
+- `GET /admin/calls?status=&category=&assigned_user_id=&scope=&from=&to=&q=&limit=&offset=` lista chamados conforme permissao.
+- `GET /admin/calls/{id}` retorna detalhe administrativo com `audit_events`.
+- `POST /admin/calls/{id}/assign` assume responsabilidade pelo chamado.
+- `POST /admin/calls/{id}/messages` cria resposta admin.
+  - Request: `{ "text": "..." }`
+- `PATCH /admin/calls/{id}` altera status.
+  - Request: `{ "status": "em_tratamento" }`
+- `PATCH /admin/calls/{id}/internal-note` altera observação interna.
+  - Request: `{ "internal_note": "..." }`
+- `POST /admin/calls/{id}/reopen` reabre chamado encerrado.
+- `DELETE /admin/calls/{id}` apaga permanentemente um chamado; permitido apenas para `dev`.
+- `GET /admin/calls?export=csv` baixa CSV com `Content-Disposition: attachment`.
+
+Rotas admin exigem `Authorization: Bearer <session_token>`.
+
+## Regras e validações
+
+- `name`: obrigatório, máximo 200 caracteres.
+- `contact`: telefone obrigatório com exatamente 11 digitos; a interface apresenta mascara brasileira.
+- `description`: obrigatório, máximo 1000 caracteres.
+- `internal_note`: máximo 4000 caracteres, somente admin, não exportado no CSV.
+- `category`: obrigatório; apenas `acesso`, `financeiro`, `tecnico`, `suporte_geral`.
+- `message.text`: obrigatório, máximo 2000 caracteres.
+- `status`: apenas `aberto`, `em_tratamento`, `encerrado`.
+- Transições v1: mesmo status é permitido; `aberto -> em_tratamento`; `em_tratamento -> encerrado`.
+- IDs de chamado devem começar com `CH-`.
+- Apenas `gerente` e `dev` criam usuarios.
+- Atendente só responde ou encerra chamados assumidos por ele.
+- Atendente em `scope=available` vê chamados abertos sem responsável.
+- Atendente em `scope=mine` ou `scope=all` vê apenas chamados assumidos por ele.
+- Gerente/dev podem usar `scope=all`, `scope=mine`, `scope=available` e `assigned_user_id`.
+- Acompanhamento público exige o ID aleatorio de 128 bits do chamado; IDs legados nao podem ser consultados publicamente.
+- Tokens de sessão são persistidos apenas como hash.
+- `sla_due_at` é calculado na criação e `resolved_at`/`resolution_minutes` são preenchidos ao encerrar.
+- Campos de SLA, categoria e auditoria não são retornados no acompanhamento público.
+- Observação interna não é retornada no acompanhamento público.
+- Reabertura é permitida para gerente/dev ou responsável do chamado encerrado, limpa `resolved_at` e `resolution_minutes` e registra mensagem `system`.
+
+## Persistência
+
+- SQLite em `data/app.db` para desenvolvimento e hospedagem própria.
+- Postgres via `DATABASE_URL` para deploys tipo Neon/Vercel.
+- Schemas base em `data/schema.sql` e `data/schema.postgres.sql`.
+- Tabelas:
+  - `calls`
+  - `messages`
+  - `users`
+  - `sessions`
+  - `audit_events`
+- Índices:
+  - `idx_calls_status`
+  - `idx_calls_created_at`
+  - `idx_calls_assigned_user`
+  - `idx_calls_category`
+  - `idx_calls_sla_due_at`
+  - `idx_messages_call_timestamp`
+  - `idx_audit_events_call_created`
+  - `idx_audit_events_action_created`
+
+## UI
+
+- `/create`: formulário público de abertura.
+- `/track`: acompanhamento público pelo numero do chamado.
+- `/admin`: painel interno com login, dashboard, usuarios, filtros por escopo/responsável/categoria, SLA, histórico, observação interna, detalhe, responsabilidade, resposta, reabertura, status e exportação CSV.
+
+## Operação
+
+```sh
+go run ./cmd/server
+BOOTSTRAP_DEV_EMAIL="dev@example.com" BOOTSTRAP_DEV_PASSWORD="troque-esta-senha" go run ./cmd/server
+PAGLIARO_DB="data/app.db" ADDR="127.0.0.1:8000" go run ./cmd/server
+go test ./...
+```
+
+## Critérios de aceite
+
+- Cliente cria chamado com categoria e recebe um numero aleatorio de acompanhamento.
+- Cliente consulta chamado e mensagens pelo numero do chamado.
+- Usuario sem sessao recebe 401 em rotas internas.
+- Gerente/dev criam usuarios e veem todos os chamados.
+- Atendente assume chamado aberto e passa a operar apenas os seus chamados.
+- Atendente alterna entre chamados disponíveis e meus chamados sem ver chamados de terceiros.
+- Gerente/dev filtram por responsável.
+- Dashboard mostra encerrados no total e por usuario.
+- Dashboard mostra indicadores por categoria e SLA.
+- Ações críticas registram auditoria persistida.
+- Observação interna e SLA não vazam no acompanhamento público.
+- Dados persistem em SQLite.
+- Testes Go passam com `go test ./...`.
