@@ -316,6 +316,8 @@ func (srv *server) handleAdminCallByID(w http.ResponseWriter, r *http.Request) {
 		srv.addAdminMessage(w, r, user, id)
 	case len(parts) == 2 && parts[1] == "assign" && r.Method == http.MethodPost:
 		srv.assignCall(w, r, user, id)
+	case len(parts) == 2 && parts[1] == "request-help" && r.Method == http.MethodPost:
+		srv.requestCallHelp(w, r, user, id)
 	case len(parts) == 2 && parts[1] == "internal-note" && r.Method == http.MethodPatch:
 		srv.updateInternalNote(w, r, user, id)
 	case len(parts) == 2 && parts[1] == "reopen" && r.Method == http.MethodPost:
@@ -369,6 +371,22 @@ func (srv *server) addAdminMessage(w http.ResponseWriter, r *http.Request, user 
 
 func (srv *server) assignCall(w http.ResponseWriter, r *http.Request, user app.User, id string) {
 	call, err := srv.store.AssignCall(r.Context(), user, id)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]app.Call{"call": call})
+}
+
+func (srv *server) requestCallHelp(w http.ResponseWriter, r *http.Request, user app.User, id string) {
+	var input struct {
+		Reason string `json:"reason"`
+	}
+	if err := decodeBody(r, &input); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	call, err := srv.store.RequestHelpForUser(r.Context(), user, id, input.Reason)
 	if err != nil {
 		writeDomainError(w, err)
 		return

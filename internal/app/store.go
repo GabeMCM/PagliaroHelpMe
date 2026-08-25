@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
@@ -145,9 +146,13 @@ ALTER TABLE calls ADD COLUMN IF NOT EXISTS internal_note TEXT NOT NULL DEFAULT '
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS sla_due_at TEXT;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS resolved_at TEXT;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS resolution_minutes INTEGER;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS help_requested_at TEXT;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS help_requested_by_user_id TEXT REFERENCES users(id);
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS help_request_reason TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_calls_assigned_user ON calls(assigned_user_id);
 CREATE INDEX IF NOT EXISTS idx_calls_category ON calls(category);
 CREATE INDEX IF NOT EXISTS idx_calls_sla_due_at ON calls(sla_due_at);
+CREATE INDEX IF NOT EXISTS idx_calls_help_requested ON calls(help_requested_at);
 DO $$
 BEGIN
   IF EXISTS (
@@ -176,6 +181,18 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_events_call_created ON audit_events(call_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_events_action_created ON audit_events(action, created_at);
+CREATE TABLE IF NOT EXISTS call_participants (
+  call_id TEXT NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(call_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_call_participants_user_call ON call_participants(user_id, call_id);
+INSERT INTO call_participants(call_id, user_id, created_at)
+SELECT id, assigned_user_id, COALESCE(updated_at, created_at)
+FROM calls
+WHERE assigned_user_id IS NOT NULL
+ON CONFLICT DO NOTHING;
 `)
 		return err
 	}
@@ -214,6 +231,21 @@ CREATE INDEX IF NOT EXISTS idx_audit_events_action_created ON audit_events(actio
 			return err
 		}
 	}
+	if !callColumns["help_requested_at"] {
+		if _, err = store.db.ExecContext(ctx, `ALTER TABLE calls ADD COLUMN help_requested_at TEXT`); err != nil {
+			return err
+		}
+	}
+	if !callColumns["help_requested_by_user_id"] {
+		if _, err = store.db.ExecContext(ctx, `ALTER TABLE calls ADD COLUMN help_requested_by_user_id TEXT REFERENCES users(id)`); err != nil {
+			return err
+		}
+	}
+	if !callColumns["help_request_reason"] {
+		if _, err = store.db.ExecContext(ctx, `ALTER TABLE calls ADD COLUMN help_request_reason TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
 	sessionColumns, err := store.sqliteColumns(ctx, "sessions")
 	if err != nil {
 		return err
@@ -248,9 +280,23 @@ CREATE TABLE IF NOT EXISTS audit_events (
 CREATE INDEX IF NOT EXISTS idx_calls_assigned_user ON calls(assigned_user_id);
 CREATE INDEX IF NOT EXISTS idx_calls_category ON calls(category);
 CREATE INDEX IF NOT EXISTS idx_calls_sla_due_at ON calls(sla_due_at);
+CREATE INDEX IF NOT EXISTS idx_calls_help_requested ON calls(help_requested_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_expires ON sessions(user_id, expires_at);
 CREATE INDEX IF NOT EXISTS idx_audit_events_call_created ON audit_events(call_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_events_action_created ON audit_events(action, created_at);
+CREATE TABLE IF NOT EXISTS call_participants (
+  call_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(call_id, user_id),
+  FOREIGN KEY(call_id) REFERENCES calls(id) ON DELETE CASCADE,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_call_participants_user_call ON call_participants(user_id, call_id);
+INSERT OR IGNORE INTO call_participants(call_id, user_id, created_at)
+SELECT id, assigned_user_id, COALESCE(updated_at, created_at)
+FROM calls
+WHERE assigned_user_id IS NOT NULL;
 `)
 	return err
 }
@@ -311,6 +357,11 @@ func (store *Store) GetPublicCallDetail(ctx context.Context, id string) (CallDet
 	detail.Call.SLADueAt = nil
 	detail.Call.ResolvedAt = nil
 	detail.Call.ResolutionMinutes = nil
+	detail.Call.HelpRequestedAt = nil
+	detail.Call.HelpRequestedByID = nil
+	detail.Call.HelpRequestedBy = nil
+	detail.Call.HelpRequestReason = ""
+	detail.Participants = nil
 	return detail, nil
 }
 
@@ -343,15 +394,48 @@ func (store *Store) GetCallDetailForUser(ctx context.Context, viewer User, id st
 	if err != nil {
 		return CallDetail{}, err
 	}
-	if !canViewCall(viewer, detail.Call) {
+	if ok, err := store.canViewCall(ctx, viewer, detail.Call); err != nil {
+		return CallDetail{}, err
+	} else if !ok {
 		return CallDetail{}, ErrUnauthorized
+	}
+	participants, err := store.ListCallParticipants(ctx, id)
+	if err != nil {
+		return CallDetail{}, err
 	}
 	auditEvents, err := store.ListAuditEventsForCall(ctx, id)
 	if err != nil {
 		return CallDetail{}, err
 	}
+	detail.Participants = participants
 	detail.AuditEvents = auditEvents
 	return detail, nil
+}
+
+func (store *Store) ListCallParticipants(ctx context.Context, callID string) ([]CallParticipant, error) {
+	if err := ValidateCallID(callID); err != nil {
+		return nil, err
+	}
+	rows, err := store.db.QueryContext(ctx, `
+SELECT call_participants.call_id, users.id, users.name, users.email, users.role, call_participants.created_at
+FROM call_participants
+JOIN users ON users.id = call_participants.user_id
+WHERE call_participants.call_id = `+store.bind(1)+`
+ORDER BY call_participants.created_at ASC, users.name ASC`, callID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	participants := []CallParticipant{}
+	for rows.Next() {
+		var participant CallParticipant
+		if err := rows.Scan(&participant.CallID, &participant.UserID, &participant.Name, &participant.Email, &participant.Role, &participant.CreatedAt); err != nil {
+			return nil, err
+		}
+		participants = append(participants, participant)
+	}
+	return participants, rows.Err()
 }
 
 func (store *Store) ListMessages(ctx context.Context, callID string) ([]Message, error) {
@@ -399,12 +483,12 @@ func (store *Store) ListCalls(ctx context.Context, filter ListCallsFilter) ([]Ca
 		clauses = append(clauses, "calls.category = "+store.bind(len(args)))
 	}
 	if filter.AssignedUserID != "" {
-		args = append(args, filter.AssignedUserID)
-		clauses = append(clauses, "calls.assigned_user_id = "+store.bind(len(args)))
+		args = append(args, filter.AssignedUserID, filter.AssignedUserID)
+		clauses = append(clauses, "(calls.assigned_user_id = "+store.bind(len(args)-1)+" OR EXISTS (SELECT 1 FROM call_participants cp WHERE cp.call_id = calls.id AND cp.user_id = "+store.bind(len(args))+"))")
 	}
 	switch filter.Scope {
 	case ScopeAvailable:
-		clauses = append(clauses, "calls.status = '"+StatusOpen+"' AND calls.assigned_user_id IS NULL")
+		clauses = append(clauses, "((calls.status = '"+StatusOpen+"' AND calls.assigned_user_id IS NULL) OR (calls.status <> '"+StatusClosed+"' AND calls.help_requested_at IS NOT NULL))")
 	case ScopeMine:
 		// Sem usuario logado aqui; managers usam assigned_user_id para filtrar por responsável.
 	case ScopeAll, "":
@@ -425,7 +509,7 @@ func (store *Store) ListCalls(ctx context.Context, filter ListCallsFilter) ([]Ca
 	if len(clauses) > 0 {
 		query += " WHERE " + strings.Join(clauses, " AND ")
 	}
-	query += " ORDER BY calls.created_at DESC LIMIT ? OFFSET ?"
+	query += " ORDER BY CASE WHEN calls.help_requested_at IS NOT NULL THEN 0 ELSE 1 END, calls.created_at DESC LIMIT ? OFFSET ?"
 	args = append(args, filter.Limit, filter.Offset)
 	query = strings.ReplaceAll(query, "LIMIT ? OFFSET ?", "LIMIT "+store.bind(len(args)-1)+" OFFSET "+store.bind(len(args)))
 
@@ -473,11 +557,11 @@ func (store *Store) ListCallsForUser(ctx context.Context, viewer User, filter Li
 	}
 	switch scope {
 	case ScopeAvailable:
-		args = append(args, StatusOpen)
-		clauses = append(clauses, "calls.status = "+store.bind(len(args))+" AND calls.assigned_user_id IS NULL")
-	case ScopeMine:
 		args = append(args, viewer.ID)
-		clauses = append(clauses, "calls.assigned_user_id = "+store.bind(len(args)))
+		clauses = append(clauses, "((calls.status = '"+StatusOpen+"' AND calls.assigned_user_id IS NULL) OR (calls.status <> '"+StatusClosed+"' AND calls.help_requested_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM call_participants cp WHERE cp.call_id = calls.id AND cp.user_id = "+store.bind(len(args))+")))")
+	case ScopeMine:
+		args = append(args, viewer.ID, viewer.ID)
+		clauses = append(clauses, "(calls.assigned_user_id = "+store.bind(len(args)-1)+" OR EXISTS (SELECT 1 FROM call_participants cp WHERE cp.call_id = calls.id AND cp.user_id = "+store.bind(len(args))+"))")
 	default:
 		return nil, errors.New("invalid scope")
 	}
@@ -505,7 +589,7 @@ func (store *Store) ListCallsForUser(ctx context.Context, viewer User, filter Li
 	}
 	query += " WHERE " + strings.Join(clauses, " AND ")
 	args = append(args, filter.Limit, filter.Offset)
-	query += " ORDER BY calls.created_at DESC LIMIT " + store.bind(len(args)-1) + " OFFSET " + store.bind(len(args))
+	query += " ORDER BY CASE WHEN calls.help_requested_at IS NOT NULL THEN 0 ELSE 1 END, calls.created_at DESC LIMIT " + store.bind(len(args)-1) + " OFFSET " + store.bind(len(args))
 
 	rows, err := store.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -583,7 +667,9 @@ func (store *Store) AddMessageForUser(ctx context.Context, viewer User, callID, 
 	if err != nil {
 		return Message{}, err
 	}
-	if !canOperateCall(viewer, call) {
+	if ok, err := store.canAnswerCall(ctx, viewer, call); err != nil {
+		return Message{}, err
+	} else if !ok {
 		return Message{}, ErrUnauthorized
 	}
 	message, err := store.AddMessage(ctx, callID, text, AuthorAdmin)
@@ -661,7 +747,9 @@ func (store *Store) UpdateStatusForUser(ctx context.Context, viewer User, id, st
 	if err != nil {
 		return Call{}, err
 	}
-	if !canOperateCall(viewer, call) {
+	if ok, err := store.canOperateCall(ctx, viewer, call); err != nil {
+		return Call{}, err
+	} else if !ok {
 		return Call{}, ErrUnauthorized
 	}
 	updated, err := store.UpdateStatus(ctx, id, status)
@@ -690,7 +778,9 @@ func (store *Store) UpdateInternalNoteForUser(ctx context.Context, viewer User, 
 	if err != nil {
 		return Call{}, err
 	}
-	if !canOperateCall(viewer, call) {
+	if ok, err := store.canOperateCall(ctx, viewer, call); err != nil {
+		return Call{}, err
+	} else if !ok {
 		return Call{}, ErrUnauthorized
 	}
 	updatedAt := nowISO()
@@ -729,8 +819,14 @@ func (store *Store) ReopenCallForUser(ctx context.Context, viewer User, id strin
 	if call.Status != StatusClosed {
 		return Call{}, errors.New("only closed calls can be reopened")
 	}
-	if !canOperateCall(viewer, call) {
-		return Call{}, ErrUnauthorized
+	if !CanManageAll(viewer) {
+		var isParticipant int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM call_participants WHERE call_id = `+store.bind(1)+` AND user_id = `+store.bind(2), id, viewer.ID).Scan(&isParticipant); err != nil {
+			return Call{}, err
+		}
+		if isParticipant == 0 {
+			return Call{}, ErrUnauthorized
+		}
 	}
 
 	updatedAt := nowISO()
@@ -770,17 +866,7 @@ func (store *Store) AssignCall(ctx context.Context, viewer User, id string) (Cal
 	defer rollbackUnlessCommitted(tx)
 
 	updatedAt := nowISO()
-	result, err := tx.ExecContext(
-		ctx,
-		`UPDATE calls SET assigned_user_id = `+store.bind(1)+`, status = `+store.bind(2)+`, updated_at = `+store.bind(3)+
-			` WHERE id = `+store.bind(4)+` AND status <> `+store.bind(5)+` AND (assigned_user_id IS NULL OR assigned_user_id = `+store.bind(6)+`)`,
-		viewer.ID,
-		StatusInProgress,
-		updatedAt,
-		id,
-		StatusClosed,
-		viewer.ID,
-	)
+	result, err := tx.ExecContext(ctx, `UPDATE calls SET assigned_user_id = `+store.bind(1)+`, status = `+store.bind(2)+`, updated_at = `+store.bind(3)+` WHERE id = `+store.bind(4)+` AND status <> `+store.bind(5)+` AND assigned_user_id IS NULL`, viewer.ID, StatusInProgress, updatedAt, id, StatusClosed)
 	if err != nil {
 		return Call{}, err
 	}
@@ -788,6 +874,7 @@ func (store *Store) AssignCall(ctx context.Context, viewer User, id string) (Cal
 	if err != nil {
 		return Call{}, err
 	}
+
 	if affected == 0 {
 		call, getErr := scanCall(tx.QueryRowContext(ctx, store.callSelectSQL()+` WHERE calls.id = `+store.bind(1), id))
 		if errors.Is(getErr, sql.ErrNoRows) {
@@ -799,10 +886,25 @@ func (store *Store) AssignCall(ctx context.Context, viewer User, id string) (Cal
 		if call.Status == StatusClosed {
 			return Call{}, errors.New("closed calls cannot be assigned")
 		}
-		if call.AssignedUserID != nil && *call.AssignedUserID != viewer.ID {
+		if call.AssignedUserID != nil && *call.AssignedUserID == viewer.ID {
+			if err := store.insertCallParticipant(ctx, tx, id, viewer.ID, updatedAt); err != nil {
+				return Call{}, err
+			}
+		} else if call.HelpRequestedAt != nil || CanManageAll(viewer) {
+			if err := store.insertCallParticipant(ctx, tx, id, viewer.ID, updatedAt); err != nil {
+				return Call{}, err
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE calls SET help_requested_at = NULL, help_requested_by_user_id = NULL, help_request_reason = '', updated_at = `+store.bind(1)+` WHERE id = `+store.bind(2), updatedAt, id)
+			if err != nil {
+				return Call{}, err
+			}
+		} else {
 			return Call{}, errors.New("call is already assigned")
 		}
-		return Call{}, errors.New("call cannot be assigned")
+	} else {
+		if err := store.insertCallParticipant(ctx, tx, id, viewer.ID, updatedAt); err != nil {
+			return Call{}, err
+		}
 	}
 
 	call, err := scanCall(tx.QueryRowContext(ctx, store.callSelectSQL()+` WHERE calls.id = `+store.bind(1), id))
@@ -819,6 +921,42 @@ func (store *Store) AssignCall(ctx context.Context, viewer User, id string) (Cal
 		return Call{}, err
 	}
 	return call, nil
+}
+
+func (store *Store) RequestHelpForUser(ctx context.Context, viewer User, id, reason string) (Call, error) {
+	id = strings.TrimSpace(id)
+	reason = strings.TrimSpace(reason)
+	if err := ValidateCallID(id); err != nil {
+		return Call{}, err
+	}
+	if utf8.RuneCountInString(reason) > 1000 {
+		return Call{}, errors.New("help request reason must have at most 1000 characters")
+	}
+
+	call, err := store.GetCall(ctx, id)
+	if err != nil {
+		return Call{}, err
+	}
+	if call.Status == StatusClosed {
+		return Call{}, errors.New("closed calls cannot request help")
+	}
+	if ok, err := store.isParticipant(ctx, id, viewer.ID); err != nil {
+		return Call{}, err
+	} else if !ok {
+		return Call{}, ErrUnauthorized
+	}
+
+	updatedAt := nowISO()
+	_, err = store.db.ExecContext(ctx, `UPDATE calls SET help_requested_at = `+store.bind(1)+`, help_requested_by_user_id = `+store.bind(2)+`, help_request_reason = `+store.bind(3)+`, updated_at = `+store.bind(4)+` WHERE id = `+store.bind(5), updatedAt, viewer.ID, reason, updatedAt, id)
+	if err != nil {
+		return Call{}, err
+	}
+	if err := store.RecordAuditEvent(ctx, viewer.ID, id, AuditCallHelpRequest, map[string]string{
+		"reason": reason,
+	}); err != nil {
+		return Call{}, err
+	}
+	return store.GetCall(ctx, id)
 }
 
 func (store *Store) ListUsers(ctx context.Context, actor User) ([]User, error) {
@@ -1071,15 +1209,31 @@ func scanCall(row rowScanner) (Call, error) {
 	var updatedAt sql.NullString
 	var assignedUserID sql.NullString
 	var assignedUserName sql.NullString
+	var helpRequestedAt sql.NullString
+	var helpRequestedByID sql.NullString
+	var helpRequestedBy sql.NullString
+	var helpRequestReason sql.NullString
 	var slaDueAt sql.NullString
 	var resolvedAt sql.NullString
 	var resolutionMinutes sql.NullInt64
-	err := row.Scan(&call.ID, &call.Name, &call.Contact, &call.Description, &call.InternalNote, &call.Category, &call.Status, &assignedUserID, &assignedUserName, &slaDueAt, &resolvedAt, &resolutionMinutes, &call.CreatedAt, &updatedAt)
+	err := row.Scan(&call.ID, &call.Name, &call.Contact, &call.Description, &call.InternalNote, &call.Category, &call.Status, &assignedUserID, &assignedUserName, &helpRequestedAt, &helpRequestedByID, &helpRequestedBy, &helpRequestReason, &slaDueAt, &resolvedAt, &resolutionMinutes, &call.CreatedAt, &updatedAt)
 	if assignedUserID.Valid {
 		call.AssignedUserID = &assignedUserID.String
 	}
 	if assignedUserName.Valid {
 		call.AssignedUserName = &assignedUserName.String
+	}
+	if helpRequestedAt.Valid {
+		call.HelpRequestedAt = &helpRequestedAt.String
+	}
+	if helpRequestedByID.Valid {
+		call.HelpRequestedByID = &helpRequestedByID.String
+	}
+	if helpRequestedBy.Valid {
+		call.HelpRequestedBy = &helpRequestedBy.String
+	}
+	if helpRequestReason.Valid {
+		call.HelpRequestReason = helpRequestReason.String
 	}
 	if slaDueAt.Valid {
 		call.SLADueAt = &slaDueAt.String
@@ -1167,7 +1321,7 @@ func rollbackUnlessCommitted(tx *sql.Tx) {
 }
 
 func (store *Store) callSelectSQL() string {
-	return `SELECT calls.id,calls.name,calls.contact,calls.description,calls.internal_note,calls.category,calls.status,calls.assigned_user_id,users.name,calls.sla_due_at,calls.resolved_at,calls.resolution_minutes,calls.created_at,calls.updated_at FROM calls LEFT JOIN users ON users.id = calls.assigned_user_id`
+	return `SELECT calls.id,calls.name,calls.contact,calls.description,calls.internal_note,calls.category,calls.status,calls.assigned_user_id,assigned_user.name,calls.help_requested_at,calls.help_requested_by_user_id,help_user.name,calls.help_request_reason,calls.sla_due_at,calls.resolved_at,calls.resolution_minutes,calls.created_at,calls.updated_at FROM calls LEFT JOIN users assigned_user ON assigned_user.id = calls.assigned_user_id LEFT JOIN users help_user ON help_user.id = calls.help_requested_by_user_id`
 }
 
 func (store *Store) DeleteCallForDev(ctx context.Context, viewer User, id string) error {
@@ -1182,7 +1336,7 @@ func (store *Store) DeleteCallForDev(ctx context.Context, viewer User, id string
 		return err
 	}
 	defer rollbackUnlessCommitted(tx)
-	for _, table := range []string{"messages", "audit_events"} {
+	for _, table := range []string{"messages", "audit_events", "call_participants"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE call_id = `+store.bind(1), id); err != nil {
 			return err
 		}
@@ -1201,21 +1355,46 @@ func (store *Store) DeleteCallForDev(ctx context.Context, viewer User, id string
 	return tx.Commit()
 }
 
-func canViewCall(viewer User, call Call) bool {
-	if CanManageAll(viewer) {
-		return true
+func (store *Store) insertCallParticipant(ctx context.Context, tx *sql.Tx, callID, userID, createdAt string) error {
+	if store.dialect == dialectPostgres {
+		_, err := tx.ExecContext(ctx, `INSERT INTO call_participants(call_id, user_id, created_at) VALUES(`+store.bind(1)+`,`+store.bind(2)+`,`+store.bind(3)+`) ON CONFLICT DO NOTHING`, callID, userID, createdAt)
+		return err
 	}
-	if call.AssignedUserID != nil && *call.AssignedUserID == viewer.ID {
-		return true
-	}
-	return call.Status == StatusOpen && call.AssignedUserID == nil
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO call_participants(call_id, user_id, created_at) VALUES(`+store.bind(1)+`,`+store.bind(2)+`,`+store.bind(3)+`)`, callID, userID, createdAt)
+	return err
 }
 
-func canOperateCall(viewer User, call Call) bool {
+func (store *Store) isParticipant(ctx context.Context, callID, userID string) (bool, error) {
+	var exists int
+	err := store.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM call_participants WHERE call_id = `+store.bind(1)+` AND user_id = `+store.bind(2), callID, userID).Scan(&exists)
+	return exists > 0, err
+}
+
+func (store *Store) canViewCall(ctx context.Context, viewer User, call Call) (bool, error) {
 	if CanManageAll(viewer) {
-		return true
+		return true, nil
 	}
-	return call.AssignedUserID != nil && *call.AssignedUserID == viewer.ID
+	if call.Status == StatusOpen && call.AssignedUserID == nil {
+		return true, nil
+	}
+	if call.HelpRequestedAt != nil && call.Status != StatusClosed {
+		return true, nil
+	}
+	return store.isParticipant(ctx, call.ID, viewer.ID)
+}
+
+func (store *Store) canOperateCall(ctx context.Context, viewer User, call Call) (bool, error) {
+	if CanManageAll(viewer) {
+		return true, nil
+	}
+	return store.isParticipant(ctx, call.ID, viewer.ID)
+}
+
+func (store *Store) canAnswerCall(ctx context.Context, viewer User, call Call) (bool, error) {
+	if call.Status == StatusClosed {
+		return false, nil
+	}
+	return store.isParticipant(ctx, call.ID, viewer.ID)
 }
 
 func (store *Store) bind(position int) string {
@@ -1287,18 +1466,32 @@ CREATE TABLE IF NOT EXISTS calls (
   category TEXT NOT NULL DEFAULT 'suporte_geral' CHECK(category IN ('acesso', 'financeiro', 'tecnico', 'suporte_geral')),
   status TEXT NOT NULL CHECK(status IN ('aberto', 'em_tratamento', 'encerrado')),
   assigned_user_id TEXT,
+  help_requested_at TEXT,
+  help_requested_by_user_id TEXT,
+  help_request_reason TEXT NOT NULL DEFAULT '',
   sla_due_at TEXT,
   resolved_at TEXT,
   resolution_minutes INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT,
-  FOREIGN KEY(assigned_user_id) REFERENCES users(id)
+  FOREIGN KEY(assigned_user_id) REFERENCES users(id),
+  FOREIGN KEY(help_requested_by_user_id) REFERENCES users(id)
 );
 CREATE INDEX IF NOT EXISTS idx_calls_status ON calls(status);
 CREATE INDEX IF NOT EXISTS idx_calls_created_at ON calls(created_at);
 CREATE INDEX IF NOT EXISTS idx_calls_category ON calls(category);
 CREATE INDEX IF NOT EXISTS idx_calls_sla_due_at ON calls(sla_due_at);
+CREATE INDEX IF NOT EXISTS idx_calls_help_requested ON calls(help_requested_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_expires ON sessions(user_id, expires_at);
+CREATE TABLE IF NOT EXISTS call_participants (
+  call_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(call_id, user_id),
+  FOREIGN KEY(call_id) REFERENCES calls(id) ON DELETE CASCADE,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_call_participants_user_call ON call_participants(user_id, call_id);
 CREATE TABLE IF NOT EXISTS audit_events (
   id TEXT PRIMARY KEY,
   actor_user_id TEXT,
@@ -1347,6 +1540,9 @@ CREATE TABLE IF NOT EXISTS calls (
   category TEXT NOT NULL DEFAULT 'suporte_geral' CHECK(category IN ('acesso', 'financeiro', 'tecnico', 'suporte_geral')),
   status TEXT NOT NULL CHECK(status IN ('aberto', 'em_tratamento', 'encerrado')),
   assigned_user_id TEXT REFERENCES users(id),
+  help_requested_at TEXT,
+  help_requested_by_user_id TEXT REFERENCES users(id),
+  help_request_reason TEXT NOT NULL DEFAULT '',
   sla_due_at TEXT,
   resolved_at TEXT,
   resolution_minutes INTEGER,
@@ -1357,7 +1553,15 @@ CREATE INDEX IF NOT EXISTS idx_calls_status ON calls(status);
 CREATE INDEX IF NOT EXISTS idx_calls_created_at ON calls(created_at);
 CREATE INDEX IF NOT EXISTS idx_calls_category ON calls(category);
 CREATE INDEX IF NOT EXISTS idx_calls_sla_due_at ON calls(sla_due_at);
+CREATE INDEX IF NOT EXISTS idx_calls_help_requested ON calls(help_requested_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_expires ON sessions(user_id, expires_at);
+CREATE TABLE IF NOT EXISTS call_participants (
+  call_id TEXT NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(call_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_call_participants_user_call ON call_participants(user_id, call_id);
 CREATE TABLE IF NOT EXISTS audit_events (
   id TEXT PRIMARY KEY,
   actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,

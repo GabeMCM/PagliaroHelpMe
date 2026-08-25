@@ -873,6 +873,82 @@ func TestOnlyDevCanDeleteCalls(t *testing.T) {
 	}
 }
 
+func TestHelpRequestAllowsSharedAssignmentAndBlocksUnassignedMessage(t *testing.T) {
+	store, err := app.OpenStore(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.BootstrapDevUser(t.Context(), "Dev", "dev@example.com", "dev-password"); err != nil {
+		t.Fatalf("bootstrap dev: %v", err)
+	}
+	mux := newServer(store, "../../static")
+	dev := loginUser(t, mux, "dev@example.com", "dev-password")
+	owner := createUser(t, mux, dev.Token, app.CreateUserInput{
+		Name: "Owner Agent", Email: "owner@example.com", Password: "owner-password", Role: app.RoleAgent,
+	})
+	helper := createUser(t, mux, dev.Token, app.CreateUserInput{
+		Name: "Helper Agent", Email: "helper@example.com", Password: "helper-password", Role: app.RoleAgent,
+	})
+	ownerSession := loginUser(t, mux, owner.Email, "owner-password")
+	helperSession := loginUser(t, mux, helper.Email, "helper-password")
+	call := createCall(t, mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, authedRequest(http.MethodPost, "/admin/calls/"+call.ID+"/messages", map[string]string{"text": "Sem assumir."}, helperSession.Token))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unassigned message = %d, want 401", rec.Code)
+	}
+
+	postAuthed(t, mux, "/admin/calls/"+call.ID+"/assign", ownerSession.Token)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, authedRequest(http.MethodPost, "/admin/calls/"+call.ID+"/request-help", map[string]string{"reason": "Preciso de apoio tecnico."}, ownerSession.Token))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("request help = %d: %s", rec.Code, rec.Body.String())
+	}
+	var helpResponse struct {
+		Call app.Call `json:"call"`
+	}
+	decodeResponse(t, rec, &helpResponse)
+	if helpResponse.Call.HelpRequestedAt == nil || helpResponse.Call.HelpRequestedByID == nil || *helpResponse.Call.HelpRequestedByID != owner.ID {
+		t.Fatalf("help marker = %#v", helpResponse.Call)
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, authedRequest(http.MethodGet, "/admin/calls?scope=available", nil, helperSession.Token))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("helper available calls = %d: %s", rec.Code, rec.Body.String())
+	}
+	var listResponse struct {
+		Calls []app.Call `json:"calls"`
+	}
+	decodeResponse(t, rec, &listResponse)
+	if len(listResponse.Calls) != 1 || listResponse.Calls[0].ID != call.ID || listResponse.Calls[0].HelpRequestedAt == nil {
+		t.Fatalf("available help calls = %#v, want highlighted %s", listResponse.Calls, call.ID)
+	}
+
+	postAuthed(t, mux, "/admin/calls/"+call.ID+"/assign", helperSession.Token)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, authedRequest(http.MethodPost, "/admin/calls/"+call.ID+"/messages", map[string]string{"text": "Entrei para ajudar."}, helperSession.Token))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("helper message = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, authedRequest(http.MethodGet, "/admin/calls/"+call.ID, nil, ownerSession.Token))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detail after help = %d: %s", rec.Code, rec.Body.String())
+	}
+	var detail app.CallDetail
+	decodeResponse(t, rec, &detail)
+	if len(detail.Participants) != 2 {
+		t.Fatalf("participants = %#v, want owner and helper", detail.Participants)
+	}
+	if !hasAuditAction(detail.AuditEvents, app.AuditCallHelpRequest) {
+		t.Fatalf("missing help request audit in %#v", detail.AuditEvents)
+	}
+}
+
 type createCallResponse struct {
 	ID string `json:"id"`
 }

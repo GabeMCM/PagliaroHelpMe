@@ -41,6 +41,10 @@
 - `status: "aberto" | "em_tratamento" | "encerrado"`
 - `assigned_user_id?: string`
 - `assigned_user_name?: string`
+- `help_requested_at?: string` em ISO 8601; somente admin
+- `help_requested_by_user_id?: string`; somente admin
+- `help_requested_by_user_name?: string`; somente admin
+- `help_request_reason?: string`; somente admin
 - `sla_due_at?: string` em ISO 8601; somente admin
 - `resolved_at?: string` em ISO 8601; somente admin
 - `resolution_minutes?: number`; somente admin
@@ -65,6 +69,15 @@
 - `metadata?: string` JSON serializado
 - `created_at: string` em ISO 8601
 
+### `CallParticipant`
+
+- `call_id: string`
+- `user_id: string`
+- `name: string`
+- `email: string`
+- `role: "atendente" | "gerente" | "dev"`
+- `created_at: string` em ISO 8601
+
 ## API v1
 
 - `POST /calls` cria chamado.
@@ -80,8 +93,10 @@
 - `POST /admin/users` cria usuario; permitido para `gerente` e `dev`.
 - `GET /admin/dashboard` retorna chamados encerrados, por usuario, ativos por categoria, vencidos por SLA e média de resolução.
 - `GET /admin/calls?status=&category=&assigned_user_id=&scope=&from=&to=&q=&limit=&offset=` lista chamados conforme permissao.
-- `GET /admin/calls/{id}` retorna detalhe administrativo com `audit_events`.
-- `POST /admin/calls/{id}/assign` assume responsabilidade pelo chamado.
+- `GET /admin/calls/{id}` retorna detalhe administrativo com `participants` e `audit_events`.
+- `POST /admin/calls/{id}/assign` assume responsabilidade pelo chamado ou entra como participante quando houver pedido de ajuda.
+- `POST /admin/calls/{id}/request-help` marca chamado como prioridade interna e devolve para a fila disponível com destaque.
+  - Request: `{ "reason": "..." }`
 - `POST /admin/calls/{id}/messages` cria resposta admin.
   - Request: `{ "text": "..." }`
 - `PATCH /admin/calls/{id}` altera status.
@@ -100,20 +115,25 @@ Rotas admin exigem `Authorization: Bearer <session_token>`.
 - `contact`: telefone obrigatório com exatamente 11 digitos; a interface apresenta mascara brasileira.
 - `description`: obrigatório, máximo 1000 caracteres.
 - `internal_note`: máximo 4000 caracteres, somente admin, não exportado no CSV.
+- `help_request_reason`: máximo 1000 caracteres, somente admin.
 - `category`: obrigatório; apenas `acesso`, `financeiro`, `tecnico`, `suporte_geral`.
 - `message.text`: obrigatório, máximo 2000 caracteres.
 - `status`: apenas `aberto`, `em_tratamento`, `encerrado`.
 - Transições v1: mesmo status é permitido; `aberto -> em_tratamento`; `em_tratamento -> encerrado`.
 - IDs de chamado devem começar com `CH-`.
 - Apenas `gerente` e `dev` criam usuarios.
-- Atendente só responde ou encerra chamados assumidos por ele.
-- Atendente em `scope=available` vê chamados abertos sem responsável.
-- Atendente em `scope=mine` ou `scope=all` vê apenas chamados assumidos por ele.
+- Resposta ao cliente exige que o usuário interno tenha assumido ou entrado como participante do chamado.
+- Atendente só encerra, observa internamente ou pede ajuda em chamados em que participa.
+- Atendente em `scope=available` vê chamados abertos sem responsável e chamados com pedido de ajuda aberto.
+- Atendente em `scope=mine` ou `scope=all` vê apenas chamados em que participa.
 - Gerente/dev podem usar `scope=all`, `scope=mine`, `scope=available` e `assigned_user_id`.
+- Gerente/dev veem todos os chamados, mas também precisam entrar no atendimento para responder ao cliente.
+- Pedido de ajuda só pode ser aberto por participante do chamado ativo; quando outro usuário entra no atendimento, o destaque de pedido de ajuda é removido.
 - Acompanhamento público exige o ID aleatorio de 128 bits do chamado; IDs legados nao podem ser consultados publicamente.
 - Tokens de sessão são persistidos apenas como hash.
 - `sla_due_at` é calculado na criação e `resolved_at`/`resolution_minutes` são preenchidos ao encerrar.
 - Campos de SLA, categoria e auditoria não são retornados no acompanhamento público.
+- Campos de pedido de ajuda e participantes não são retornados no acompanhamento público.
 - Observação interna não é retornada no acompanhamento público.
 - Reabertura é permitida para gerente/dev ou responsável do chamado encerrado, limpa `resolved_at` e `resolution_minutes` e registra mensagem `system`.
 
@@ -128,12 +148,15 @@ Rotas admin exigem `Authorization: Bearer <session_token>`.
   - `users`
   - `sessions`
   - `audit_events`
+  - `call_participants`
 - Índices:
   - `idx_calls_status`
   - `idx_calls_created_at`
   - `idx_calls_assigned_user`
   - `idx_calls_category`
   - `idx_calls_sla_due_at`
+  - `idx_calls_help_requested`
+  - `idx_call_participants_user_call`
   - `idx_messages_call_timestamp`
   - `idx_audit_events_call_created`
   - `idx_audit_events_action_created`
@@ -141,8 +164,8 @@ Rotas admin exigem `Authorization: Bearer <session_token>`.
 ## UI
 
 - `/create`: formulário público de abertura.
-- `/track`: acompanhamento público pelo numero do chamado.
-- `/admin`: painel interno com login, dashboard, usuarios, filtros por escopo/responsável/categoria, SLA, histórico, observação interna, detalhe, responsabilidade, resposta, reabertura, status e exportação CSV.
+- `/track`: acompanhamento público pelo numero do chamado em formato de conversa.
+- `/admin`: painel interno com login, dashboard, usuarios, filtros por escopo/responsável/categoria, SLA, histórico, observação interna, detalhe em formato de atendimento, responsabilidade compartilhada, pedido de ajuda, resposta, reabertura, status e exportação CSV.
 
 ## Operação
 
@@ -161,6 +184,8 @@ go test ./...
 - Gerente/dev criam usuarios e veem todos os chamados.
 - Atendente assume chamado aberto e passa a operar apenas os seus chamados.
 - Atendente alterna entre chamados disponíveis e meus chamados sem ver chamados de terceiros.
+- Responsável pede ajuda, o chamado volta para disponíveis com destaque e outro colaborador pode entrar como participante.
+- Usuário interno sem participação no chamado não envia resposta ao cliente.
 - Gerente/dev filtram por responsável.
 - Dashboard mostra encerrados no total e por usuario.
 - Dashboard mostra indicadores por categoria e SLA.

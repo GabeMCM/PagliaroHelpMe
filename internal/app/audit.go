@@ -17,6 +17,7 @@ const (
 	AuditCallExportCSV    = "call.export_csv"
 	AuditCallInternalNote = "call.internal_note"
 	AuditCallReopen       = "call.reopen"
+	AuditCallHelpRequest  = "call.help_request"
 )
 
 func (store *Store) RecordAuditEvent(ctx context.Context, actorUserID, callID, action string, metadata any) error {

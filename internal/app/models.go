@@ -47,11 +47,24 @@ type Call struct {
 	Status            string  `json:"status"`
 	AssignedUserID    *string `json:"assigned_user_id,omitempty"`
 	AssignedUserName  *string `json:"assigned_user_name,omitempty"`
+	HelpRequestedAt   *string `json:"help_requested_at,omitempty"`
+	HelpRequestedByID *string `json:"help_requested_by_user_id,omitempty"`
+	HelpRequestedBy   *string `json:"help_requested_by_user_name,omitempty"`
+	HelpRequestReason string  `json:"help_request_reason,omitempty"`
 	SLADueAt          *string `json:"sla_due_at,omitempty"`
 	ResolvedAt        *string `json:"resolved_at,omitempty"`
 	ResolutionMinutes *int    `json:"resolution_minutes,omitempty"`
 	CreatedAt         string  `json:"created_at"`
 	UpdatedAt         *string `json:"updated_at,omitempty"`
+}
+
+type CallParticipant struct {
+	CallID    string `json:"call_id"`
+	UserID    string `json:"user_id"`
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	Role      string `json:"role"`
+	CreatedAt string `json:"created_at"`
 }
 
 type Message struct {
@@ -63,9 +76,10 @@ type Message struct {
 }
 
 type CallDetail struct {
-	Call        Call         `json:"call"`
-	Messages    []Message    `json:"messages"`
-	AuditEvents []AuditEvent `json:"audit_events,omitempty"`
+	Call         Call              `json:"call"`
+	Messages     []Message         `json:"messages"`
+	Participants []CallParticipant `json:"participants,omitempty"`
+	AuditEvents  []AuditEvent      `json:"audit_events,omitempty"`
 }
 
 type CreateCallInput struct {

@@ -32,6 +32,8 @@ Regra principal: cada passo pode depender apenas dos passos anteriores. Nenhum p
    - Adiciona busca por responsável e visão “meus chamados”.
 13. `R13-dev-delete-call.md`
    - Permite exclusao permanente de chamados pelo papel dev.
+14. `R14-chat-and-help-request.md`
+   - Adiciona visualizacao em chat, participantes e pedido de ajuda com destaque na fila.
 
 ## Por que esta ordem
 

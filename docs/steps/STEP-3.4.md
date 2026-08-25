@@ -15,9 +15,10 @@
 - Logout chama `POST /admin/logout` antes de limpar a sessão local.
 - Lista de chamados com filtros por escopo, responsável, status, categoria e texto.
 - Contato mascarado na lista.
-- Detalhe com contato completo, descrição, categoria, SLA, mensagens, histórico, observação interna e status.
+- Detalhe em formato de atendimento com contato completo, descrição como primeira mensagem, categoria, SLA, equipe no chamado, histórico, observação interna e status.
 - Formulário para criar usuario visivel apenas para `gerente` e `dev`.
-- Botao para assumir chamado aberto.
+- Botao para assumir chamado aberto ou entrar em chamado com pedido de ajuda.
+- Botao para pedir ajuda em chamado ativo assumido.
 - Formulário para enviar mensagem.
 - Campo para salvar observação interna.
 - Controle para salvar status.
@@ -29,6 +30,8 @@
 - Entrar com usuario criado pelo bootstrap.
 - Listar chamados.
 - Abrir detalhe.
+- Pedir ajuda em um chamado assumido e conferir destaque em disponíveis.
+- Entrar como segundo colaborador em chamado com pedido de ajuda.
 - Enviar mensagem.
 - Salvar observação interna.
 - Alterar status.

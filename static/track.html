@@ -121,6 +121,27 @@
       padding: 20px;
     }
     .panel.show { display: block; }
+    .chat-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 14px;
+    }
+    .chat-head span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      text-transform: uppercase;
+    }
+    #title {
+      margin: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
     .meta {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -140,28 +161,48 @@
       margin-bottom: 4px;
     }
     .status { color: var(--status); font-weight: 800; }
-    .description {
-      white-space: pre-wrap;
-      border-top: 1px solid var(--line);
-      padding-top: 16px;
-    }
     .messages {
+      background: linear-gradient(180deg, #f8fafc, #eef6f5);
+      border: 1px solid var(--line);
+      border-radius: 8px;
       margin: 18px 0 0;
       padding: 0;
       list-style: none;
       display: grid;
-      gap: 10px;
+      gap: 12px;
+      padding: 14px;
     }
     .messages li {
+      max-width: min(76%, 560px);
+      min-width: 0;
+    }
+    .bubble {
       border: 1px solid var(--line);
       border-radius: 6px;
       padding: 12px;
       background: var(--panel-soft);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .message.client, .message.system { justify-self: start; }
+    .message.admin { justify-self: end; }
+    .message.admin .bubble {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: white;
+    }
+    .message.system .bubble {
+      background: #fff7ed;
+      border-color: #fed7aa;
+      color: #7c2d12;
     }
     .message-head {
       color: var(--muted);
       font-size: 13px;
       margin-bottom: 6px;
+    }
+    .message.admin .message-head {
+      color: rgba(255, 255, 255, .82);
     }
     .empty, .error {
       border-radius: 8px;
@@ -181,12 +222,30 @@
       color: var(--err);
     }
     @media (max-width: 680px) {
-      header { padding: 16px; }
+      header { padding: 12px 16px; }
+      nav { gap: 10px; }
+      nav strong { font-size: 16px; }
+      nav span { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+      nav a { margin-left: 6px; padding: 6px 7px; }
+      main { margin: 20px auto 28px; padding: 0 14px; }
+      h1 { font-size: 25px; }
+      .lead { margin-bottom: 18px; }
+      form { grid-template-columns: minmax(0, 1fr) auto; padding: 12px; gap: 8px; }
+      form button { padding: 10px 12px; }
+      .panel { padding: 14px; }
+      .chat-head { align-items: stretch; flex-direction: column; gap: 8px; }
+      #title { font-size: 20px; }
+      .meta { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+      .meta div { padding: 9px; }
+      .messages { gap: 8px; margin-top: 14px; }
+      .messages li { max-width: 90%; overflow-wrap: anywhere; }
+      .bubble { padding: 10px; }
+    }
+    @media (max-width: 390px) {
       nav { align-items: flex-start; flex-direction: column; }
-      nav a { margin: 0 12px 0 0; }
-      main { margin: 24px auto; }
-      h1 { font-size: 26px; }
-      form, .meta { grid-template-columns: 1fr; }
+      nav span { justify-content: flex-start; }
+      form { grid-template-columns: 1fr; }
+      form button { width: 100%; }
     }
   </style>
 </head>
@@ -213,14 +272,17 @@
 
     <div id="error" class="error" role="alert"></div>
     <section id="detail" class="panel" aria-live="polite">
-      <h2 id="title"></h2>
+      <div class="chat-head">
+        <div>
+          <span>Chamado</span>
+          <h2 id="title"></h2>
+        </div>
+        <strong id="status" class="status"></strong>
+      </div>
       <div class="meta">
-        <div><span>Status</span><strong id="status" class="status"></strong></div>
         <div><span>Criado em</span><strong id="created"></strong></div>
         <div><span>Solicitante</span><strong id="name"></strong></div>
       </div>
-      <p id="description" class="description"></p>
-      <h3>Mensagens</h3>
       <ul id="messages" class="messages"></ul>
       <div id="empty" class="empty">Nenhuma mensagem registrada.</div>
     </section>
@@ -281,21 +343,36 @@
       document.querySelector("#status").textContent = labelStatus(call.status);
       document.querySelector("#created").textContent = formatDate(call.created_at);
       document.querySelector("#name").textContent = call.name;
-      document.querySelector("#description").textContent = call.description;
 
       messages.replaceChildren();
+      messages.append(messageItem("client", "Cliente", call.created_at, call.description));
       for (const message of data.messages || []) {
-        const item = document.createElement("li");
-        const head = document.createElement("div");
-        const body = document.createElement("div");
-        head.className = "message-head";
-        head.textContent = `${message.author} · ${formatDate(message.timestamp)}`;
-        body.textContent = message.text;
-        item.append(head, body);
-        messages.append(item);
+        messages.append(messageItem(message.author === "system" ? "system" : "admin", labelAuthor(message.author), message.timestamp, message.text));
       }
       empty.className = messages.children.length ? "empty" : "empty show";
       detail.className = "panel show";
+    }
+
+    function messageItem(kind, author, timestamp, text) {
+      const item = document.createElement("li");
+      const bubble = document.createElement("div");
+      const head = document.createElement("div");
+      const body = document.createElement("div");
+      item.className = `message ${kind}`;
+      bubble.className = "bubble";
+      head.className = "message-head";
+      head.textContent = `${author} · ${formatDate(timestamp)}`;
+      body.textContent = text;
+      bubble.append(head, body);
+      item.append(bubble);
+      return item;
+    }
+
+    function labelAuthor(author) {
+      return {
+        admin: "Equipe",
+        system: "Sistema"
+      }[author] || author;
     }
 
     function labelStatus(status) {

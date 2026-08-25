@@ -25,12 +25,16 @@ CREATE TABLE IF NOT EXISTS calls (
   category TEXT NOT NULL DEFAULT 'suporte_geral' CHECK(category IN ('acesso', 'financeiro', 'tecnico', 'suporte_geral')),
   status TEXT NOT NULL CHECK(status IN ('aberto', 'em_tratamento', 'encerrado')),
   assigned_user_id TEXT,
+  help_requested_at TEXT,
+  help_requested_by_user_id TEXT,
+  help_request_reason TEXT NOT NULL DEFAULT '',
   sla_due_at TEXT,
   resolved_at TEXT,
   resolution_minutes INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT,
-  FOREIGN KEY(assigned_user_id) REFERENCES users(id)
+  FOREIGN KEY(assigned_user_id) REFERENCES users(id),
+  FOREIGN KEY(help_requested_by_user_id) REFERENCES users(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_calls_status ON calls(status);
@@ -38,7 +42,19 @@ CREATE INDEX IF NOT EXISTS idx_calls_created_at ON calls(created_at);
 CREATE INDEX IF NOT EXISTS idx_calls_assigned_user ON calls(assigned_user_id);
 CREATE INDEX IF NOT EXISTS idx_calls_category ON calls(category);
 CREATE INDEX IF NOT EXISTS idx_calls_sla_due_at ON calls(sla_due_at);
+CREATE INDEX IF NOT EXISTS idx_calls_help_requested ON calls(help_requested_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_expires ON sessions(user_id, expires_at);
+
+CREATE TABLE IF NOT EXISTS call_participants (
+  call_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(call_id, user_id),
+  FOREIGN KEY(call_id) REFERENCES calls(id) ON DELETE CASCADE,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_call_participants_user_call ON call_participants(user_id, call_id);
 
 CREATE TABLE IF NOT EXISTS audit_events (
   id TEXT PRIMARY KEY,

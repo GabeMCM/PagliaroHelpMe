@@ -189,19 +189,40 @@
     .secondary-button {
       background: white;
       border: 1px solid var(--line);
+      border-radius: 6px;
       color: var(--primary-dark);
       text-decoration: none;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 11px 18px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
     }
     .secondary-button:hover { background: #ccfbf1; }
     @media (max-width: 560px) {
-      header { padding: 16px; }
+      header { padding: 12px 16px; }
+      nav { gap: 10px; }
+      nav strong { font-size: 16px; }
+      nav span { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+      nav a { margin-left: 6px; padding: 6px 7px; }
+      main { margin: 20px auto 28px; padding: 0 14px; }
+      h1 { font-size: 25px; }
+      .lead { margin-bottom: 18px; }
+      form { padding: 16px; gap: 12px; }
+      textarea { min-height: 132px; }
+      .modal-content { padding: 20px; }
+      .modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .modal-actions > * { justify-content: center; text-align: center; }
+      .modal-actions > :last-child { grid-column: span 2; }
+    }
+    @media (max-width: 390px) {
       nav { align-items: flex-start; flex-direction: column; }
-      nav a { margin: 0 12px 0 0; }
-      main { margin: 24px auto; }
-      h1 { font-size: 26px; }
-      form { padding: 18px; }
+      nav span { justify-content: flex-start; }
+      .row { align-items: stretch; }
+      .row button { width: 100%; }
     }
   </style>
 </head>
