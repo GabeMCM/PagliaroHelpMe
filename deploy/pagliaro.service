@@ -1,0 +1,12 @@
+[Unit]
+Description=Pagliaro API
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -lc 'set -eu; cd "$HOME/Projetos/Pagliaro Help Me/backend"; export ADDR="127.0.0.1:1905"; export PAGLIARO_DB="$PWD/data/app.db"; exec "$PWD/bin/pagliaro"'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -14,6 +14,8 @@
       devShells.${system}.default = pkgs.mkShell {
         packages = [
           pkgs.go
+          pkgs.nodejs_22
+          pkgs.cacert
           pkgs.git
           pkgs.sqlite
           pkgs.postgresql
@@ -24,7 +26,8 @@
         shellHook = ''
           export CGO_ENABLED=0
           export GO111MODULE=on
-          echo "Go dev shell ready (CGO_ENABLED=$CGO_ENABLED)"
+          export NODE_EXTRA_CA_CERTS="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+          echo "Go + Node dev shell ready (CGO_ENABLED=$CGO_ENABLED)"
         '';
       };
     };

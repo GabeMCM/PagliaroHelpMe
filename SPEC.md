@@ -24,8 +24,9 @@
 ## Atores
 
 - Cliente anônimo: cria e acompanha chamados via número.
-- Usuario interno: acessa painel dedicado com e-mail/senha e sessao Bearer.
-- Gerente/dev: veem todos os chamados e podem criar usuarios.
+- Usuario interno: acessa painel dedicado com e-mail/senha, sessao e troca obrigatoria da senha provisoria.
+- Gerente: ve todos os chamados e cria, edita, ativa, desativa e redefine a senha de atendentes.
+- Dev: administra todos os perfis, exclui acessos e apaga chamados.
 - Atendente: ve chamados abertos sem responsavel e chamados assumidos por ele.
 
 ## Modelo de dados
@@ -85,12 +86,19 @@
   - Response 201: `{ "id": "CH-..." }`
 - `GET /calls/{id}` retorna `{ "call": Call, "messages": Message[] }`.
 - `POST /admin/login` autentica usuario interno.
-  - Request: `{ "email": "...", "password": "..." }`
+  - Request: `{ "email": "...", "password": "...", "totp_code": "123456" }`
   - Response 200: `{ "token": "...", "expires_at": "...", "user": User }`
 - `POST /admin/logout` revoga a sessão atual.
 - `GET /admin/me` retorna usuario logado.
-- `GET /admin/users` lista usuarios; permitido para `gerente` e `dev`.
-- `POST /admin/users` cria usuario; permitido para `gerente` e `dev`.
+- `POST /admin/me/password` troca a propria senha e revoga as demais sessoes.
+- `GET /admin/me/sessions` lista sessoes abertas; `DELETE /admin/me/sessions/{id}` revoga uma sessao.
+- `POST /admin/mfa/setup` inicia TOTP; `POST /admin/mfa/confirm` confirma a configuracao.
+- `GET /admin/users?q=&limit=&offset=` lista usuarios; permitido para `gerente` e `dev`.
+- `POST /admin/users` cria usuario; gerente cria apenas atendente e dev cria qualquer perfil.
+- `PATCH /admin/users/{id}` edita, ativa ou desativa conforme a hierarquia.
+- `POST /admin/users/{id}/reset-password` redefine a senha provisoria e revoga as sessoes.
+- `POST /admin/users/{id}/reset-mfa` remove o autenticador perdido e revoga as sessoes.
+- `DELETE /admin/users/{id}` exclui logicamente o acesso; permitido apenas para `dev`.
 - `GET /admin/dashboard` retorna chamados encerrados, por usuario, ativos por categoria, vencidos por SLA e média de resolução.
 - `GET /admin/calls?status=&category=&assigned_user_id=&scope=&from=&to=&q=&limit=&offset=` lista chamados conforme permissao.
 - `GET /admin/calls/{id}` retorna detalhe administrativo com `participants` e `audit_events`.
@@ -104,10 +112,10 @@
 - `PATCH /admin/calls/{id}/internal-note` altera observação interna.
   - Request: `{ "internal_note": "..." }`
 - `POST /admin/calls/{id}/reopen` reabre chamado encerrado.
-- `DELETE /admin/calls/{id}` apaga permanentemente um chamado; permitido apenas para `dev`.
+- `DELETE /admin/calls/{id}` apaga permanentemente um chamado; permitido apenas para `dev` e exige a senha atual.
 - `GET /admin/calls?export=csv` baixa CSV com `Content-Disposition: attachment`.
 
-Rotas admin exigem `Authorization: Bearer <session_token>`.
+Rotas admin aceitam cookie de sessão `HttpOnly` no navegador ou `Authorization: Bearer <session_token>` para clientes de API.
 
 ## Regras e validações
 
@@ -121,7 +129,12 @@ Rotas admin exigem `Authorization: Bearer <session_token>`.
 - `status`: apenas `aberto`, `em_tratamento`, `encerrado`.
 - Transições v1: mesmo status é permitido; `aberto -> em_tratamento`; `em_tratamento -> encerrado`.
 - IDs de chamado devem começar com `CH-`.
-- Apenas `gerente` e `dev` criam usuarios.
+- Atendente nao lista nem gerencia usuarios.
+- Gerente cria e edita apenas atendentes e nao exclui acessos.
+- Dev cria e edita qualquer perfil e exclui acessos, mas nao desativa, rebaixa ou exclui a propria conta.
+- Senhas aceitam espacos, tem entre 15 e 128 caracteres e sao comparadas sem remocao de espacos nas extremidades.
+- Contas privilegiadas exigem TOTP; redefinicao de senha exige troca no proximo acesso.
+- Desativacao, troca de perfil e redefinicao de senha revogam sessoes existentes.
 - Resposta ao cliente exige que o usuário interno tenha assumido ou entrado como participante do chamado.
 - Atendente só encerra, observa internamente ou pede ajuda em chamados em que participa.
 - Atendente em `scope=available` vê chamados abertos sem responsável e chamados com pedido de ajuda aberto.
@@ -135,6 +148,7 @@ Rotas admin exigem `Authorization: Bearer <session_token>`.
 - Campos de SLA, categoria e auditoria não são retornados no acompanhamento público.
 - Campos de pedido de ajuda e participantes não são retornados no acompanhamento público.
 - Observação interna não é retornada no acompanhamento público.
+- Contato do solicitante não é retornado no acompanhamento público.
 - Reabertura é permitida para gerente/dev ou responsável do chamado encerrado, limpa `resolved_at` e `resolution_minutes` e registra mensagem `system`.
 
 ## Persistência
@@ -166,6 +180,10 @@ Rotas admin exigem `Authorization: Bearer <session_token>`.
 - `/create`: formulário público de abertura.
 - `/track`: acompanhamento público pelo numero do chamado em formato de conversa.
 - `/admin`: painel interno com login, dashboard, usuarios, filtros por escopo/responsável/categoria, SLA, histórico, observação interna, detalhe em formato de atendimento, responsabilidade compartilhada, pedido de ajuda, resposta, reabertura, status e exportação CSV.
+- Front-end mobile-first dividido em páginas, estilos, componentes e módulos ES nativos, sem dependências de CDN.
+- Navegação, formulários e controles usam texto legível, contraste alto, foco visível e alvos de toque amplos.
+- Lista de chamados, conversa, histórico e gavetas de opções têm rolagem própria para preservar a altura da tela.
+- No celular, o detalhe do chamado prioriza a conversa; informações abrem pelo número do chamado e ações secundárias ficam em uma gaveta inferior.
 
 ## Operação
 

@@ -1,5 +1,7 @@
 # Deploy com Tailscale Funnel
 
+> Este guia descreve o deploy legado em uma única máquina. Após a separação do projeto, use [DEPLOY_VERCEL_ORACLE.md](DEPLOY_VERCEL_ORACLE.md) para publicar a API e o Next em serviços distintos.
+
 Este caminho publica o sistema pela internet sem abrir porta no roteador.
 
 ## Visão geral

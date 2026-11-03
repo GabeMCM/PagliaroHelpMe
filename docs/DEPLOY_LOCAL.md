@@ -1,5 +1,7 @@
 # Hospedar na própria máquina
 
+> Este guia descreve o deploy legado em uma única máquina. Após a separação do projeto, use [DEPLOY_VERCEL_ORACLE.md](DEPLOY_VERCEL_ORACLE.md) para publicar a API e o Next em serviços distintos.
+
 Este guia publica o app Go usando sua máquina como servidor.
 
 ## Resumo
@@ -36,7 +38,7 @@ http://127.0.0.1:8000/track
 http://127.0.0.1:8000/admin
 ```
 
-O bootstrap cria o primeiro usuario `dev` apenas se ainda nao existir nenhum usuario no banco.
+O bootstrap cria o primeiro usuario `dev` apenas se ainda nao existir nenhum usuario no banco. Use uma senha com pelo menos 15 caracteres e configure o aplicativo autenticador no primeiro acesso ao painel.
 
 ## 2. Descobrir o IP local da máquina
 
@@ -103,6 +105,8 @@ chamados.seudominio.com.br {
 
 O Caddy pega certificado HTTPS automaticamente quando o domínio aponta para sua máquina e as portas `80`/`443` estão abertas.
 
+O app confia em `X-Forwarded-For` apenas quando a conexão chega de loopback, que é o caso desse Caddy local. Se o proxy rodar em outra máquina ou rede, configure `TRUSTED_PROXY_CIDRS` com os CIDRs desses proxies.
+
 ## 7. Rodar como serviço
 
 Exemplo de `/etc/systemd/system/pagliaro.service`:
@@ -145,6 +149,7 @@ Faça backup antes de deploys e periodicamente.
 ## Checklist de produção caseira
 
 - Senha forte para o primeiro usuario dev.
+- Aplicativo autenticador configurado para gerente e dev.
 - Criar usuarios nominais para gerente/dev/atendente.
 - Máquina não pode dormir.
 - Firewall liberando apenas `80` e `443`.
