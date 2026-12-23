@@ -1,82 +1,56 @@
-# Pagliaro Help Me
+# Central de atendimento e chamados
 
-Sistema de chamados dividido em duas aplicações independentes:
+Gestão de chamados com API Go, interface Next.js, mensagens e trilha de acompanhamento.
 
-- `backend/`: API REST em Go, preparada para rodar na Oracle VM.
-- `frontend/`: aplicação Next.js com App Router, preparada para a Vercel.
+**Estado:** Aplicação em evolução.
 
-O navegador acessa somente o domínio do Next. O Route Handler em `frontend/src/app/api/[...path]/route.ts` encaminha as requisições para a API Go e mantém a sessão em cookie `HttpOnly` no domínio do front-end. Assim, não é necessário expor token no JavaScript nem habilitar CORS no backend.
+## Tecnologias
+
+Go, TypeScript, Next.js, SQL.
+
+## Problema e abordagem
+
+Centraliza o acompanhamento de solicitações, mensagens e responsáveis. O backend separa rotas HTTP, serviços e armazenamento; o frontend encaminha as requisições à API pelo servidor Next.js.
+
+- API REST implementada em Go.
+- Interface Next.js em aplicação separada.
+- Registro de mensagens e operações transacionais sobre chamados.
+- Módulos de usuários, notificações, indicadores e auditoria.
+- Testes de integração versionados em `backend/cmd/server`.
 
 ## Desenvolvimento local
 
-Entre no ambiente com Go e Node 22:
+Prepare a configuração da API a partir de `backend/.env.example` e exporte as variáveis no terminal. Para a interface, use `frontend/.env.local.example`.
 
 ```sh
-nix develop
-```
-
-Terminal 1, API:
-
-```sh
+# Terminal da API
 cd backend
-cp .env.example .env
-set -a; source .env; set +a
 go run ./cmd/server
 ```
 
-Terminal 2, interface:
-
 ```sh
+# Outro terminal, a partir da raiz
 cd frontend
-cp .env.local.example .env.local
 npm install
 npm run dev
 ```
 
-Abra `http://localhost:3000`. A API responde em `http://127.0.0.1:8000/healthz` e suas rotas ficam sob `/api/v1`.
+O comando de testes da API é `go test ./...`, a partir de `backend`. Configure bancos e integrações de desenvolvimento antes da execução. A documentação anterior contém os detalhes de implantação.
 
-## Build e testes
+## Como o projeto está organizado
 
-```sh
-cd backend && go test ./...
-cd frontend && npm run lint && npm run build
-```
+- [`backend/cmd/server/internal/app/calls_mutation.go`](backend/cmd/server/internal/app/calls_mutation.go)
+- [`backend/cmd/server/internal/httpapi/router.go`](backend/cmd/server/internal/httpapi/router.go)
+- [`frontend/package.json`](frontend/package.json)
 
-Para gerar o binário da API:
+## Exploração e execução
 
-```sh
-cd backend
-go build -o bin/pagliaro ./cmd/server
-```
+Dependências e comandos estão definidos em [`backend/go.mod`](backend/go.mod), [`frontend/package.json`](frontend/package.json), [`flake.nix`](flake.nix).
 
-## Deploy
+As instruções técnicas anteriores foram preservadas em [Documentação anterior](https://github.com/GabeMCM/PagliaroHelpMe/blob/4991ec80420adab3440a92f97e116b9061237b60/README.md). Elas podem conter referências específicas do ambiente original.
 
-Consulte [docs/DEPLOY_VERCEL_ORACLE.md](docs/DEPLOY_VERCEL_ORACLE.md). Resumo:
+Esta apresentação foi preparada a partir de leitura estática do código. A execução, as integrações externas e os testes da aplicação não foram validados nesta revisão.
 
-1. Publique `backend/bin/pagliaro` na Oracle VM atrás de HTTPS.
-2. Na Vercel, selecione `frontend` como Root Directory.
-3. Configure `GO_API_URL=https://api.seudominio.com` no projeto da Vercel.
+## Escopo e limitações
 
-## Estrutura
-
-- `backend/cmd/server/`: inicialização do executável e testes de integração.
-- `backend/cmd/server/internal/app/`: domínio, autenticação, permissões e persistência.
-- `backend/cmd/server/internal/httpapi/routes/`: rotas isoladas com handlers, serviços e contratos de repositório locais.
-- `backend/cmd/server/internal/httpapi/global/`: sessão, respostas e middlewares compartilhados.
-- `backend/data/`: schemas SQLite/Postgres e dados locais ignorados pelo Git.
-- `frontend/src/app/`: rotas, páginas, estilos e proxy BFF.
-- `frontend/src/components/`: componentes públicos, administrativos e compartilhados.
-- `frontend/src/lib/`: cliente HTTP, tipos e formatação.
-- `frontend/public/brand/`: marca Pagliaro sem elementos decorativos.
-
-## Perfis
-
-- `atendente`: atende chamados e não visualiza a gestão de usuários.
-- `gerente`: cria e edita usuários permitidos.
-- `dev`: cria, edita, redefine segurança e exclui usuários e chamados.
-
-Novas contas trocam a senha provisória no primeiro acesso. Gerentes e desenvolvedores precisam configurar MFA.
-
-## Aprendendo Go com o projeto
-
-O material bilíngue que explica o backend como um curso começa em [backend/docs/curso-go/README.md](backend/docs/curso-go/README.md). As aulas usam o código real com pseudocódigo PT-BR/EN sem poluir os arquivos de produção.
+Configurar backend e frontend separadamente; integrações dependem de ambiente próprio.
